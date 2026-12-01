@@ -1,7 +1,7 @@
 {
-  "version": "0.1.28",
-  "build_number": 11,
-  "released_at": "2026-11-23T14:57:00Z",
+  "version": "0.1.29",
+  "build_number": 12,
+  "released_at": "2026-12-01T13:25:07Z",
   "changelog": [
     "Tambah Pustaka Muzik Feed dalam Super Admin untuk daftar & urus lagu MP3 bebas royalti (Cloudflare R2)."
   ]

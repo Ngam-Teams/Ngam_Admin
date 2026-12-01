@@ -20,6 +20,7 @@ import 'kyc_verification_view.dart';
 import 'payout_clearinghouse_view.dart';
 import 'impersonation_view.dart';
 import 'system_control_view.dart';
+import 'feed_music_library_view.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'platform_revenue_view.dart';
@@ -580,6 +581,7 @@ class _DashboardState extends State<Dashboard> {
         'subscriptions' => 'Plans & Overrides',
         'tickets' => 'Pusat Tiket & Lapor Bug',
         'disputes' => 'Pusat Pertikaian (Pemerhati & Penentu)',
+        'music' => 'Pustaka Muzik Feed',
         _ => 'Super Admin',
       };
     }
@@ -604,6 +606,7 @@ class _DashboardState extends State<Dashboard> {
         'subscriptions' => SubscriptionManagerView(onBack: () => setState(() => _activeSubView = null)),
         'tickets' => SupportTicketsView(onBack: () => setState(() => _activeSubView = null)),
         'disputes' => DisputesView(onBack: () => setState(() => _activeSubView = null)),
+        'music' => FeedMusicLibraryView(onBack: () => setState(() => _activeSubView = null)),
         _ => _buildOverviewPage(isDesktop),
       };
     }
@@ -1115,6 +1118,15 @@ class _DashboardState extends State<Dashboard> {
                           ? const Color(0xFFF59E0B)
                           : const Color(0xFF10B981))),
               subView: 'disputes',
+            ));
+            actions.add((
+              title: 'Pustaka Muzik Feed',
+              subtitle: 'Urus lagu bebas royalti (R2 MP3) untuk Ngam Feed',
+              icon: HugeIcons.strokeRoundedMusicNote03,
+              color: const Color(0xFFED0058),
+              badge: 'R2 Audio',
+              badgeColor: const Color(0xFFED0058),
+              subView: 'music',
             ));
           },
         );

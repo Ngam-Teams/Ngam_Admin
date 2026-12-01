@@ -1230,7 +1230,14 @@ class _DashboardState extends State<Dashboard> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    musicCard,
+                    IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: musicCard),
+                        ],
+                      ),
+                    ),
                   ],
                 );
               }

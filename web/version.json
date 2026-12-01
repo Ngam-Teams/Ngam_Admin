@@ -1,8 +1,8 @@
 {
-  "version": "0.1.29",
-  "build_number": 12,
-  "released_at": "2026-12-01T13:25:07Z",
+  "version": "0.1.30",
+  "build_number": 13,
+  "released_at": "2026-12-01T13:42:21Z",
   "changelog": [
-    "Tambah Pustaka Muzik Feed dalam Super Admin untuk daftar & urus lagu MP3 bebas royalti (Cloudflare R2)."
+    "Tambah butang Upload Fail MP3 terus ke Cloudflare R2 dalam Pustaka Muzik Feed (Ngam Admin)."
   ]
 }

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/r2_storage_service.dart';
 
 /// Admin view to manage royalty-free Feed Music Library (`public.feed_music_tracks`).
 /// Allows adding Cloudflare R2 MP3/M4A URLs, toggling active status, and deleting tracks.
@@ -56,6 +58,8 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
     final coverCtrl = TextEditingController();
     final durCtrl = TextEditingController(text: '30');
     String mood = 'trending';
+    bool uploadingAudio = false;
+    String? uploadError;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -74,6 +78,76 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                 _field(titleCtrl, 'Track Title (e.g. Lofi Plant Vibes)'),
                 const SizedBox(height: 10),
                 _field(artistCtrl, 'Artist / Label'),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: uploadingAudio
+                        ? null
+                        : () async {
+                            try {
+                              final res = await FilePicker.platform.pickFiles(
+                                type: FileType.custom,
+                                allowedExtensions: ['mp3', 'm4a', 'wav', 'aac', 'ogg'],
+                                withData: true,
+                              );
+                              if (res == null || res.files.isEmpty) return;
+                              final f = res.files.first;
+                              final bytes = f.bytes;
+                              if (bytes == null) {
+                                setDlg(() => uploadError = 'Gagal membaca fail audio.');
+                                return;
+                              }
+                              setDlg(() {
+                                uploadingAudio = true;
+                                uploadError = null;
+                              });
+                              final ext = (f.extension ?? 'mp3').toLowerCase();
+                              final mime = ext == 'm4a'
+                                  ? 'audio/mp4'
+                                  : (ext == 'wav' ? 'audio/wav' : 'audio/mpeg');
+                              final url = await R2StorageService().uploadMedia(
+                                bytes: bytes,
+                                fileName: f.name,
+                                folder: 'feed_music',
+                                mimeType: mime,
+                              );
+                              setDlg(() {
+                                audioCtrl.text = url;
+                                if (titleCtrl.text.trim().isEmpty) {
+                                  titleCtrl.text = f.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+                                }
+                                uploadingAudio = false;
+                              });
+                            } catch (e) {
+                              setDlg(() {
+                                uploadingAudio = false;
+                                uploadError = 'Ralat muat naik: $e';
+                              });
+                            }
+                          },
+                    icon: uploadingAudio
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFED0058)),
+                          )
+                        : const HugeIcon(icon: HugeIcons.strokeRoundedUpload01, color: Color(0xFFED0058), size: 16),
+                    label: Text(
+                      uploadingAudio ? 'Memuat naik ke Cloudflare R2...' : 'Pilih & Upload Fail MP3 (R2)',
+                      style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                      side: const BorderSide(color: Color(0xFFED0058)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                ),
+                if (uploadError != null) ...[
+                  const SizedBox(height: 6),
+                  Text(uploadError!, style: const TextStyle(color: Color(0xFFEF4444), fontSize: 11.5)),
+                ],
                 const SizedBox(height: 10),
                 _field(audioCtrl, 'Cloudflare R2 MP3/M4A URL *'),
                 const SizedBox(height: 10),

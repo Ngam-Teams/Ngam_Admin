@@ -1119,17 +1119,19 @@ class _DashboardState extends State<Dashboard> {
                           : const Color(0xFF10B981))),
               subView: 'disputes',
             ));
-            actions.add((
-              title: 'Pustaka Muzik Feed',
-              subtitle: 'Urus lagu bebas royalti (R2 MP3) untuk Ngam Feed',
-              icon: HugeIcons.strokeRoundedMusicNote03,
-              color: const Color(0xFFED0058),
-              badge: 'R2 Audio',
-              badgeColor: const Color(0xFFED0058),
-              subView: 'music',
-            ));
+
           },
         );
+
+        final musicCard = _buildCommandCard((
+          title: 'Pustaka Muzik Feed',
+          subtitle: 'Urus lagu bebas royalti (R2 MP3) untuk Ngam Feed',
+          icon: HugeIcons.strokeRoundedMusicNote03,
+          color: const Color(0xFFED0058),
+          badge: 'R2 Audio',
+          badgeColor: const Color(0xFFED0058),
+          subView: 'music',
+        ));
 
         return _buildPanel(
           title: 'Pusat Kawalan Pantas Super Admin',
@@ -1174,6 +1176,8 @@ class _DashboardState extends State<Dashboard> {
                           Expanded(child: _buildCommandCard(commands[6])),
                           const SizedBox(width: 12),
                           Expanded(child: disputesCard),
+                          const SizedBox(width: 12),
+                          Expanded(child: musicCard),
                         ],
                       ),
                     ),
@@ -1225,6 +1229,8 @@ class _DashboardState extends State<Dashboard> {
                         ],
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    musicCard,
                   ],
                 );
               }

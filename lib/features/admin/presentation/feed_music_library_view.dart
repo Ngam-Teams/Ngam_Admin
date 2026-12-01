@@ -86,7 +86,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                         ? null
                         : () async {
                             try {
-                              final res = await FilePicker.platform.pickFiles(
+                              final res = await FilePicker.pickFiles(
                                 type: FileType.custom,
                                 allowedExtensions: ['mp3', 'm4a', 'wav', 'aac', 'ogg'],
                                 withData: true,

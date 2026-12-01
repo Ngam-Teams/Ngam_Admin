@@ -1,8 +1,8 @@
 {
-  "version": "0.1.30",
-  "build_number": 13,
-  "released_at": "2026-12-01T13:42:21Z",
+  "version": "0.1.31",
+  "build_number": 14,
+  "released_at": "2026-12-01T14:32:03Z",
   "changelog": [
-    "Tambah butang Upload Fail MP3 terus ke Cloudflare R2 dalam Pustaka Muzik Feed (Ngam Admin)."
+    "Tambah butang besar 'Upload Lagu MP3 (R2)' pada skrin Pustaka Muzik Feed supaya terus jelas dan mudah ditekan."
   ]
 }

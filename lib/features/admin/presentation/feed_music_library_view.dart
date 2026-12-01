@@ -288,7 +288,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
               ElevatedButton.icon(
                 onPressed: _saving ? null : _showAddTrackDialog,
                 icon: const HugeIcon(icon: HugeIcons.strokeRoundedAdd01, color: Colors.white, size: 16),
-                label: const Text('Add Track'),
+                label: const Text('Upload MP3'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFFED0058),
                   foregroundColor: Colors.white,
@@ -301,10 +301,49 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
           child: _loading
               ? const Center(child: CircularProgressIndicator(color: Color(0xFFED0058)))
               : _tracks.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'No tracks yet. Click "Add Track" to register your first R2 MP3 URL.',
-                        style: TextStyle(color: Colors.white60, fontSize: 13),
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const HugeIcon(
+                              icon: HugeIcons.strokeRoundedMusicNote03,
+                              color: Color(0xFFED0058),
+                              size: 48,
+                            ),
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Belum ada lagu dalam pustaka Feed.',
+                              style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Tekan butang di bawah untuk muat naik fail MP3 terus ke Cloudflare R2.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.white60, fontSize: 12.5),
+                            ),
+                            const SizedBox(height: 18),
+                            ElevatedButton.icon(
+                              onPressed: _saving ? null : _showAddTrackDialog,
+                              icon: const HugeIcon(
+                                icon: HugeIcons.strokeRoundedUpload01,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                              label: const Text(
+                                'Upload Lagu MP3 (R2)',
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFED0058),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     )
                   : ListView.separated(

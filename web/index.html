@@ -84,6 +84,12 @@
             }).catch(function() {})
           );
         }
+        if ('fetch' in window) {
+          var bustPaths = ['/', '/index.html', '/flutter_bootstrap.js', '/main.dart.js', '/version.json'];
+          bustPaths.forEach(function(bp) {
+            tasks.push(fetch(bp, { cache: 'reload' }).catch(function() {}));
+          });
+        }
         if (tasks.length > 0) {
           Promise.all(tasks).finally(doReload);
         } else {

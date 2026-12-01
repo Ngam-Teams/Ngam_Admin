@@ -1,8 +1,8 @@
 {
-  "version": "0.1.32",
-  "build_number": 15,
-  "released_at": "2026-12-01T14:48:04Z",
+  "version": "0.1.33",
+  "build_number": 16,
+  "released_at": "2026-12-01T14:54:45Z",
   "changelog": [
-    "Baiki paparan kad Pustaka Muzik Feed pada mod mobile dalam Pusat Kawalan Pantas Super Admin."
+    "Tambah butang pintas ikon Muzik merah jambu terus di bar atas Ngam Admin untuk buka Pustaka Muzik Feed & Upload MP3."
   ]
 }

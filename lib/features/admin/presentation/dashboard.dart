@@ -1507,6 +1507,36 @@ class _DashboardState extends State<Dashboard> {
             ),
             const SizedBox(width: 8),
             Tooltip(
+              message: 'Pustaka Muzik Feed (Upload MP3)',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () => setState(() => _activeSubView = 'music'),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFED0058).withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFFED0058).withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: const Center(
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedMusicNote03,
+                        color: Color(0xFFED0058),
+                        size: 19,
+                        strokeWidth: 2.1,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Tooltip(
               message: isSignedIn
                   ? 'Profil & Tetapan'
                   : 'Log Masuk / Tetapan',

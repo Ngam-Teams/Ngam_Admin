@@ -33,6 +33,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
 
   // List-row live audio preview player
   VideoPlayerController? _listPreviewCtrl;
+  int _listPreviewToken = 0;
   String? _playingRowId;
   bool _loadingRowPreview = false;
 
@@ -55,6 +56,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
   }
 
   Future<void> _stopListPreview() async {
+    _listPreviewToken++;
     final c = _listPreviewCtrl;
     _listPreviewCtrl = null;
     if (c != null) {
@@ -78,24 +80,43 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
 
     await _stopListPreview();
     if (!mounted) return;
+    final token = ++_listPreviewToken;
     setState(() {
       _playingRowId = id;
       _loadingRowPreview = true;
     });
 
+    VideoPlayerController? ctrl;
     try {
-      final ctrl = VideoPlayerController.networkUrl(Uri.parse(url));
+      ctrl = VideoPlayerController.networkUrl(Uri.parse(url));
       _listPreviewCtrl = ctrl;
       await ctrl.initialize();
+      if (!mounted || token != _listPreviewToken || _listPreviewCtrl != ctrl) {
+        try {
+          await ctrl.pause();
+          await ctrl.dispose();
+        } catch (_) {}
+        return;
+      }
       final startSec = (row['clip_start_seconds'] as num?)?.toInt() ?? 0;
       if (startSec > 0 && startSec < ctrl.value.duration.inSeconds) {
         await ctrl.seekTo(Duration(seconds: startSec));
       }
       await ctrl.setLooping(true);
       await ctrl.setVolume(1.0);
+      if (!mounted || token != _listPreviewToken || _listPreviewCtrl != ctrl) {
+        await _stopListPreview();
+        return;
+      }
       await ctrl.play();
       if (mounted) setState(() => _loadingRowPreview = false);
     } catch (_) {
+      if (ctrl != null && _listPreviewCtrl != ctrl) {
+        try {
+          await ctrl.pause();
+          await ctrl.dispose();
+        } catch (_) {}
+      }
       await _stopListPreview();
       if (mounted) {
         setState(() {

@@ -1,8 +1,6 @@
 {
-  "version": "0.1.36",
-  "build_number": 19,
-  "released_at": "2026-12-02T08:18:45Z",
-  "changelog": [
-    "Baiki menyeluruh Pustaka Muzik Feed (Ngam Admin): buang butang back berganda, tambah carian, pratonton audio terus pada senarai, auto-kesan tempoh MP3 sebenar & pemotong gelombang audio visual."
-  ]
+  "version": "0.1.37",
+  "build_number": "20",
+  "released_at": "2026-12-02T09:51:32Z",
+  "changelog": "Baiki preview audio dalam Pustaka Muzik Feed supaya berhenti automatik bila tukar lagu atau keluar halaman."
 }

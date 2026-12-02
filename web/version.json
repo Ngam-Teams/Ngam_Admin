@@ -1,8 +1,8 @@
 {
-  "version": "0.1.35",
-  "build_number": 18,
-  "released_at": "2026-12-02T07:32:10Z",
+  "version": "0.1.36",
+  "build_number": 19,
+  "released_at": "2026-12-02T08:18:45Z",
   "changelog": [
-    "Tambah fungsi Sunting (Edit) lagu dalam Pustaka Muzik Feed (Ngam Admin) termasuk tetapan saat mula (clip start) & tempoh (duration)."
+    "Baiki menyeluruh Pustaka Muzik Feed (Ngam Admin): buang butang back berganda, tambah carian, pratonton audio terus pada senarai, auto-kesan tempoh MP3 sebenar & pemotong gelombang audio visual."
   ]
 }

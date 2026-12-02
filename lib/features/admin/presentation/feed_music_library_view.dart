@@ -1,11 +1,16 @@
+import 'dart:math' as math;
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:video_player/video_player.dart';
+
 import '../../../core/services/r2_storage_service.dart';
 
 /// Admin view to manage royalty-free Feed Music Library (`public.feed_music_tracks`).
-/// Allows adding Cloudflare R2 MP3/M4A URLs, toggling active status, and deleting tracks.
+/// Features direct Cloudflare R2 MP3 upload, automatic audio duration detection,
+/// live waveform preview/trimmer, search, active toggle, edit, and delete.
 class FeedMusicLibraryView extends StatefulWidget {
   final VoidCallback onBack;
 
@@ -16,15 +21,89 @@ class FeedMusicLibraryView extends StatefulWidget {
 }
 
 class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
+  static const Color _accent = Color(0xFFED0058);
+
   final _db = Supabase.instance.client;
+  final _searchCtrl = TextEditingController();
+
   bool _loading = true;
   bool _saving = false;
+  String _searchQuery = '';
   List<Map<String, dynamic>> _tracks = [];
+
+  // List-row live audio preview player
+  VideoPlayerController? _listPreviewCtrl;
+  String? _playingRowId;
+  bool _loadingRowPreview = false;
 
   @override
   void initState() {
     super.initState();
     _loadTracks();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _stopListPreview();
+    super.dispose();
+  }
+
+  String _fmtSec(int sec) {
+    final s = sec < 0 ? 0 : sec;
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _stopListPreview() async {
+    final c = _listPreviewCtrl;
+    _listPreviewCtrl = null;
+    if (c != null) {
+      try {
+        await c.pause();
+        await c.dispose();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _toggleListPreview(Map<String, dynamic> row) async {
+    final id = row['id'].toString();
+    if (_playingRowId == id) {
+      await _stopListPreview();
+      if (mounted) setState(() => _playingRowId = null);
+      return;
+    }
+
+    final url = (row['audio_url'] ?? '').toString().trim();
+    if (url.isEmpty) return;
+
+    await _stopListPreview();
+    if (!mounted) return;
+    setState(() {
+      _playingRowId = id;
+      _loadingRowPreview = true;
+    });
+
+    try {
+      final ctrl = VideoPlayerController.networkUrl(Uri.parse(url));
+      _listPreviewCtrl = ctrl;
+      await ctrl.initialize();
+      final startSec = (row['clip_start_seconds'] as num?)?.toInt() ?? 0;
+      if (startSec > 0 && startSec < ctrl.value.duration.inSeconds) {
+        await ctrl.seekTo(Duration(seconds: startSec));
+      }
+      await ctrl.setLooping(true);
+      await ctrl.setVolume(1.0);
+      await ctrl.play();
+      if (mounted) setState(() => _loadingRowPreview = false);
+    } catch (_) {
+      await _stopListPreview();
+      if (mounted) {
+        setState(() {
+          _playingRowId = null;
+          _loadingRowPreview = false;
+        });
+      }
+    }
   }
 
   Future<void> _loadTracks() async {
@@ -37,7 +116,9 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
           .limit(100);
       if (mounted) {
         setState(() {
-          _tracks = (rows as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          _tracks = (rows as List)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
           _loading = false;
         });
       }
@@ -45,197 +126,565 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load tracks: $e')),
+          SnackBar(content: Text('Gagal memuatkan lagu: $e')),
         );
       }
     }
   }
 
-  String _fmtSec(int sec) {
-    final s = sec < 0 ? 0 : sec;
-    final m = s ~/ 60;
-    final r = (s % 60).toString().padLeft(2, '0');
-    return '$m:$r';
-  }
-
   Future<void> _showTrackDialog({Map<String, dynamic>? existing}) async {
+    await _stopListPreview();
+    if (mounted) setState(() => _playingRowId = null);
+    if (!mounted) return;
+
     final isEdit = existing != null;
-    final titleCtrl = TextEditingController(text: (existing?['title'] ?? '').toString());
+    final titleCtrl =
+        TextEditingController(text: (existing?['title'] ?? '').toString());
     final artistCtrl = TextEditingController(
       text: (existing?['artist'] ?? 'Ngam Audio').toString(),
     );
-    final audioCtrl = TextEditingController(text: (existing?['audio_url'] ?? '').toString());
-    final coverCtrl = TextEditingController(text: (existing?['cover_url'] ?? '').toString());
-    final startCtrl = TextEditingController(
-      text: ((existing?['clip_start_seconds'] as num?)?.toInt() ?? 0).toString(),
-    );
-    final durCtrl = TextEditingController(
-      text: ((existing?['duration_seconds'] as num?)?.toInt() ?? 30).toString(),
-    );
+    final audioCtrl =
+        TextEditingController(text: (existing?['audio_url'] ?? '').toString());
+    final coverCtrl =
+        TextEditingController(text: (existing?['cover_url'] ?? '').toString());
+
+    int clipStartSec = (existing?['clip_start_seconds'] as num?)?.toInt() ?? 0;
+    int clipDurSec = (existing?['duration_seconds'] as num?)?.toInt() ?? 30;
+    int detectedTotalSec = math.max(clipDurSec, 30);
+
     String mood = (existing?['mood'] ?? 'trending').toString();
     if (!const ['trending', 'chill', 'upbeat', 'cafe'].contains(mood)) {
       mood = 'trending';
     }
+
     bool uploadingAudio = false;
     String? uploadError;
 
+    // Dialog live audio probe & preview controller
+    VideoPlayerController? dlgAudioCtrl;
+    bool probingAudio = false;
+    bool dlgPlaying = false;
+    double dlgPlayhead = clipStartSec.toDouble();
+
+    Future<void> stopDlgAudio() async {
+      final c = dlgAudioCtrl;
+      dlgAudioCtrl = null;
+      if (c != null) {
+        try {
+          await c.pause();
+          await c.dispose();
+        } catch (_) {}
+      }
+    }
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: const Color(0xFF141824),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: Text(
-            isEdit ? 'Edit Track' : 'Add Royalty-Free Track',
-            style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _field(titleCtrl, 'Track Title (e.g. Lofi Plant Vibes)'),
-                const SizedBox(height: 10),
-                _field(artistCtrl, 'Artist / Label'),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: uploadingAudio
-                        ? null
-                        : () async {
-                            try {
-                              final res = await FilePicker.pickFiles(
-                                type: FileType.custom,
-                                allowedExtensions: ['mp3', 'm4a', 'wav', 'aac', 'ogg'],
-                                withData: true,
-                              );
-                              if (res == null || res.files.isEmpty) return;
-                              final f = res.files.first;
-                              final bytes = f.bytes;
-                              if (bytes == null) {
-                                setDlg(() => uploadError = 'Gagal membaca fail audio.');
-                                return;
-                              }
-                              setDlg(() {
-                                uploadingAudio = true;
-                                uploadError = null;
-                              });
-                              final ext = (f.extension ?? 'mp3').toLowerCase();
-                              final mime = ext == 'm4a'
-                                  ? 'audio/mp4'
-                                  : (ext == 'wav' ? 'audio/wav' : 'audio/mpeg');
-                              final url = await R2StorageService().uploadMedia(
-                                bytes: bytes,
-                                fileName: f.name,
-                                folder: 'feed_music',
-                                mimeType: mime,
-                              );
-                              setDlg(() {
-                                audioCtrl.text = url;
-                                if (titleCtrl.text.trim().isEmpty) {
-                                  titleCtrl.text = f.name.replaceAll(RegExp(r'\.[^.]+$'), '');
-                                }
-                                uploadingAudio = false;
-                              });
-                            } catch (e) {
-                              setDlg(() {
-                                uploadingAudio = false;
-                                uploadError = 'Ralat muat naik: $e';
-                              });
-                            }
-                          },
-                    icon: uploadingAudio
-                        ? const SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFED0058)),
-                          )
-                        : const HugeIcon(icon: HugeIcons.strokeRoundedUpload01, color: Color(0xFFED0058), size: 16),
-                    label: Text(
-                      uploadingAudio ? 'Memuat naik ke Cloudflare R2...' : 'Pilih & Upload Fail MP3 (R2)',
-                      style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
-                      side: const BorderSide(color: Color(0xFFED0058)),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
+      builder: (ctx) {
+        bool didInitialProbe = false;
+        return StatefulBuilder(
+          builder: (ctx, setDlg) {
+            Future<void> probeAudioUrl(String url, {bool autoPlay = false}) async {
+              final clean = url.trim();
+              if (clean.isEmpty) return;
+              await stopDlgAudio();
+              if (!ctx.mounted) return;
+              setDlg(() {
+                probingAudio = true;
+                dlgPlaying = false;
+                uploadError = null;
+              });
+              try {
+                final c = VideoPlayerController.networkUrl(Uri.parse(clean));
+                dlgAudioCtrl = c;
+                await c.initialize();
+                await c.setLooping(true);
+                await c.setVolume(1.0);
+                final realDur = c.value.duration.inSeconds;
+                final total = realDur > 1 ? realDur : 30;
+
+                if (!isEdit) {
+                  clipDurSec = math.min(30, total);
+                  clipStartSec = 0;
+                } else {
+                  if (clipDurSec > total) clipDurSec = total;
+                  if (clipStartSec + clipDurSec > total) {
+                    clipStartSec = math.max(0, total - clipDurSec);
+                  }
+                }
+                detectedTotalSec = total;
+                dlgPlayhead = clipStartSec.toDouble();
+
+                if (clipStartSec > 0) {
+                  await c.seekTo(Duration(seconds: clipStartSec));
+                }
+
+                c.addListener(() {
+                  if (dlgAudioCtrl != c || !c.value.isInitialized || !ctx.mounted) {
+                    return;
+                  }
+                  final pos = c.value.position.inMilliseconds / 1000.0;
+                  final endSec = math.min(detectedTotalSec, clipStartSec + clipDurSec);
+                  if (c.value.isPlaying && pos >= endSec) {
+                    c.seekTo(Duration(seconds: clipStartSec));
+                    return;
+                  }
+                  if ((pos - dlgPlayhead).abs() >= 0.15 ||
+                      dlgPlaying != c.value.isPlaying) {
+                    setDlg(() {
+                      dlgPlayhead = pos.clamp(0.0, detectedTotalSec.toDouble());
+                      dlgPlaying = c.value.isPlaying;
+                    });
+                  }
+                });
+
+                if (autoPlay) {
+                  await c.play();
+                }
+
+                if (ctx.mounted) {
+                  setDlg(() {
+                    probingAudio = false;
+                    dlgPlaying = c.value.isPlaying;
+                  });
+                }
+              } catch (_) {
+                await stopDlgAudio();
+                if (ctx.mounted) {
+                  setDlg(() {
+                    probingAudio = false;
+                    dlgPlaying = false;
+                  });
+                }
+              }
+            }
+
+            if (!didInitialProbe && audioCtrl.text.trim().isNotEmpty) {
+              didInitialProbe = true;
+              Future.microtask(() => probeAudioUrl(audioCtrl.text));
+            }
+
+            final waveRng = math.Random((audioCtrl.text + titleCtrl.text).hashCode);
+            final waveBars = List<double>.generate(
+              38,
+              (i) => (0.45 + 0.35 * math.sin(i * 0.5) + (waveRng.nextDouble() - 0.5) * 0.3)
+                  .clamp(0.2, 1.0),
+            );
+            final endSec = math.min(detectedTotalSec, clipStartSec + clipDurSec);
+            final presets = <int>[
+              if (detectedTotalSec >= 15) 15,
+              if (detectedTotalSec >= 30) 30,
+              if (detectedTotalSec >= 45) 45,
+              if (detectedTotalSec >= 60) 60,
+              detectedTotalSec,
+            ].toSet().toList()
+              ..sort();
+
+            return AlertDialog(
+              backgroundColor: const Color(0xFF141824),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: Text(
+                isEdit ? 'Sunting Lagu Feed' : 'Muat Naik Lagu Baru',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Direct Cloudflare R2 Upload Button
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: uploadingAudio
+                              ? null
+                              : () async {
+                                  try {
+                                    final res = await FilePicker.pickFiles(
+                                      type: FileType.custom,
+                                      allowedExtensions: ['mp3', 'm4a', 'wav', 'aac', 'ogg'],
+                                      withData: true,
+                                    );
+                                    if (res == null || res.files.isEmpty) return;
+                                    final f = res.files.first;
+                                    final bytes = f.bytes;
+                                    if (bytes == null) {
+                                      setDlg(() => uploadError = 'Gagal membaca fail audio.');
+                                      return;
+                                    }
+                                    setDlg(() {
+                                      uploadingAudio = true;
+                                      uploadError = null;
+                                    });
+                                    final ext = (f.extension ?? 'mp3').toLowerCase();
+                                    final mime = ext == 'm4a'
+                                        ? 'audio/mp4'
+                                        : (ext == 'wav' ? 'audio/wav' : 'audio/mpeg');
+                                    final url = await R2StorageService().uploadMedia(
+                                      bytes: bytes,
+                                      fileName: f.name,
+                                      folder: 'feed_music',
+                                      mimeType: mime,
+                                    );
+                                    setDlg(() {
+                                      audioCtrl.text = url;
+                                      if (titleCtrl.text.trim().isEmpty) {
+                                        titleCtrl.text =
+                                            f.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+                                      }
+                                      uploadingAudio = false;
+                                    });
+                                    await probeAudioUrl(url, autoPlay: true);
+                                  } catch (e) {
+                                    setDlg(() {
+                                      uploadingAudio = false;
+                                      uploadError = 'Ralat muat naik: $e';
+                                    });
+                                  }
+                                },
+                          icon: uploadingAudio
+                              ? const SizedBox(
+                                  width: 15,
+                                  height: 15,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: _accent,
+                                  ),
+                                )
+                              : const HugeIcon(
+                                  icon: HugeIcons.strokeRoundedUpload01,
+                                  color: _accent,
+                                  size: 16,
+                                ),
+                          label: Text(
+                            uploadingAudio
+                                ? 'Memuat naik ke Cloudflare R2...'
+                                : 'Pilih & Upload Fail MP3 (R2)',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                            side: const BorderSide(color: _accent),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (uploadError != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          uploadError!,
+                          style: const TextStyle(color: Color(0xFFEF4444), fontSize: 11.5),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+
+                      // Interactive Audio Preview + Waveform Trimmer (auto-detected duration!)
+                      if (audioCtrl.text.trim().isNotEmpty) ...[
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.045),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: _accent.withValues(alpha: 0.35)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  GestureDetector(
+                                    onTap: probingAudio || dlgAudioCtrl == null
+                                        ? null
+                                        : () async {
+                                            final c = dlgAudioCtrl!;
+                                            if (c.value.isPlaying) {
+                                              await c.pause();
+                                              setDlg(() => dlgPlaying = false);
+                                            } else {
+                                              await c.seekTo(Duration(seconds: clipStartSec));
+                                              await c.play();
+                                              setDlg(() => dlgPlaying = true);
+                                            }
+                                          },
+                                    child: Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: const BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: LinearGradient(
+                                          colors: [_accent, Color(0xFF9333EA)],
+                                        ),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: probingAudio
+                                          ? const SizedBox(
+                                              width: 14,
+                                              height: 14,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : Icon(
+                                              dlgPlaying
+                                                  ? Icons.pause_rounded
+                                                  : Icons.play_arrow_rounded,
+                                              color: Colors.white,
+                                              size: 20,
+                                            ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Klip Lalai: ${_fmtSec(clipStartSec)} – ${_fmtSec(endSec)} (${clipDurSec}s)',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        Text(
+                                          'Seret gelombang untuk pilih bahagian · Penuh ${_fmtSec(detectedTotalSec)}',
+                                          style: const TextStyle(
+                                            color: Colors.white54,
+                                            fontSize: 10.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final w = constraints.maxWidth;
+                                  final sFrac = detectedTotalSec > 0
+                                      ? clipStartSec / detectedTotalSec
+                                      : 0.0;
+                                  final dFrac = detectedTotalSec > 0
+                                      ? (clipDurSec / detectedTotalSec).clamp(0.06, 1.0)
+                                      : 1.0;
+                                  final pFrac = detectedTotalSec > 0
+                                      ? (dlgPlayhead / detectedTotalSec).clamp(0.0, 1.0)
+                                      : 0.0;
+
+                                  void scrub(double dx, bool playAfter) async {
+                                    final maxStart =
+                                        math.max(0, detectedTotalSec - clipDurSec);
+                                    final target = ((dx / w).clamp(0.0, 1.0) *
+                                            detectedTotalSec)
+                                        .round()
+                                        .clamp(0, maxStart);
+                                    setDlg(() {
+                                      clipStartSec = target;
+                                      dlgPlayhead = target.toDouble();
+                                    });
+                                    final c = dlgAudioCtrl;
+                                    if (c != null && c.value.isInitialized) {
+                                      await c.seekTo(Duration(seconds: target));
+                                      if (playAfter && !c.value.isPlaying) {
+                                        await c.play();
+                                        if (ctx.mounted) setDlg(() => dlgPlaying = true);
+                                      }
+                                    }
+                                  }
+
+                                  return GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTapDown: (d) => scrub(d.localPosition.dx, true),
+                                    onHorizontalDragUpdate: (d) =>
+                                        scrub(d.localPosition.dx, false),
+                                    onHorizontalDragEnd: (_) =>
+                                        scrub(w * sFrac, true),
+                                    child: SizedBox(
+                                      height: 44,
+                                      width: w,
+                                      child: Stack(
+                                        alignment: Alignment.centerLeft,
+                                        children: [
+                                          Positioned(
+                                            left: w * sFrac,
+                                            width: (w * dFrac).clamp(14.0, w),
+                                            top: 2,
+                                            bottom: 2,
+                                            child: Container(
+                                              decoration: BoxDecoration(
+                                                color: _accent.withValues(alpha: 0.2),
+                                                borderRadius: BorderRadius.circular(8),
+                                                border: Border.all(
+                                                  color: _accent,
+                                                  width: 1.3,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: List.generate(waveBars.length, (i) {
+                                              final bf = i / (waveBars.length - 1);
+                                              final inside =
+                                                  bf >= sFrac && bf <= (sFrac + dFrac);
+                                              return Container(
+                                                width: math.max(
+                                                  2.0,
+                                                  (w / waveBars.length) - 2.2,
+                                                ),
+                                                height: 8 + waveBars[i] * 26,
+                                                decoration: BoxDecoration(
+                                                  color: inside
+                                                      ? (bf <= pFrac
+                                                          ? Colors.white
+                                                          : const Color(0xFFF472B6))
+                                                      : Colors.white24,
+                                                  borderRadius: BorderRadius.circular(99),
+                                                ),
+                                              );
+                                            }),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: presets.map((sec) {
+                                  final active = clipDurSec == sec;
+                                  return GestureDetector(
+                                    onTap: () {
+                                      setDlg(() {
+                                        clipDurSec = sec;
+                                        final maxStart =
+                                            math.max(0, detectedTotalSec - clipDurSec);
+                                        if (clipStartSec > maxStart) {
+                                          clipStartSec = maxStart;
+                                        }
+                                      });
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: active
+                                            ? _accent
+                                            : Colors.white.withValues(alpha: 0.08),
+                                        borderRadius: BorderRadius.circular(7),
+                                      ),
+                                      child: Text(
+                                        sec == detectedTotalSec ? 'Penuh' : '${sec}s',
+                                        style: TextStyle(
+                                          color: active ? Colors.white : Colors.white70,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+
+                      _field(titleCtrl, 'Tajuk Lagu (cth. Lofi Plant Vibes) *'),
+                      const SizedBox(height: 10),
+                      _field(artistCtrl, 'Artis / Label'),
+                      const SizedBox(height: 10),
+                      _field(audioCtrl, 'Cloudflare R2 MP3/M4A URL *'),
+                      const SizedBox(height: 10),
+                      _field(coverCtrl, 'URL Gambar Kulit (pilihan)'),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        value: mood,
+                        dropdownColor: const Color(0xFF1C2233),
+                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                        decoration: InputDecoration(
+                          labelText: 'Kategori / Mood',
+                          labelStyle:
+                              const TextStyle(color: Colors.white60, fontSize: 12),
+                          filled: true,
+                          fillColor: Colors.white.withValues(alpha: 0.05),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'trending', child: Text('Trending')),
+                          DropdownMenuItem(value: 'chill', child: Text('Chill / Lo-fi')),
+                          DropdownMenuItem(value: 'upbeat', child: Text('Upbeat / Promo')),
+                          DropdownMenuItem(value: 'cafe', child: Text('Cafe / Acoustic')),
+                        ],
+                        onChanged: (v) => setDlg(() => mood = v ?? 'trending'),
+                      ),
+                    ],
                   ),
                 ),
-                if (uploadError != null) ...[
-                  const SizedBox(height: 6),
-                  Text(uploadError!, style: const TextStyle(color: Color(0xFFEF4444), fontSize: 11.5)),
-                ],
-                const SizedBox(height: 10),
-                _field(audioCtrl, 'Cloudflare R2 MP3/M4A URL *'),
-                const SizedBox(height: 10),
-                _field(coverCtrl, 'Cover Image URL (optional)'),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _field(startCtrl, 'Start at (sec, e.g. 0)', isNumber: true),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _field(durCtrl, 'Duration (sec, e.g. 30)', isNumber: true),
-                    ),
-                  ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Batal', style: TextStyle(color: Colors.white60)),
                 ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: mood,
-                  dropdownColor: const Color(0xFF1C2233),
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: InputDecoration(
-                    labelText: 'Category / Mood',
-                    labelStyle: const TextStyle(color: Colors.white60, fontSize: 12),
-                    filled: true,
-                    fillColor: Colors.white.withValues(alpha: 0.05),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ElevatedButton(
+                  onPressed: () {
+                    if (titleCtrl.text.trim().isEmpty ||
+                        audioCtrl.text.trim().isEmpty) {
+                      return;
+                    }
+                    Navigator.pop(ctx, true);
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _accent,
+                    foregroundColor: Colors.white,
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'trending', child: Text('Trending')),
-                    DropdownMenuItem(value: 'chill', child: Text('Chill / Lo-fi')),
-                    DropdownMenuItem(value: 'upbeat', child: Text('Upbeat / Promo')),
-                    DropdownMenuItem(value: 'cafe', child: Text('Cafe / Acoustic')),
-                  ],
-                  onChanged: (v) => setDlg(() => mood = v ?? 'trending'),
+                  child: Text(isEdit ? 'Kemaskini' : 'Simpan Lagu'),
                 ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (titleCtrl.text.trim().isEmpty || audioCtrl.text.trim().isEmpty) return;
-                Navigator.pop(ctx, true);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFED0058),
-                foregroundColor: Colors.white,
-              ),
-              child: Text(isEdit ? 'Update Track' : 'Save Track'),
-            ),
-          ],
-        ),
-      ),
+            );
+          },
+        );
+      },
     );
+
+    await stopDlgAudio();
 
     if (ok == true) {
       setState(() => _saving = true);
       try {
         final payload = {
           'title': titleCtrl.text.trim(),
-          'artist': artistCtrl.text.trim().isEmpty ? 'Ngam Audio' : artistCtrl.text.trim(),
+          'artist': artistCtrl.text.trim().isEmpty
+              ? 'Ngam Audio'
+              : artistCtrl.text.trim(),
           'audio_url': audioCtrl.text.trim(),
-          'cover_url': coverCtrl.text.trim().isEmpty ? null : coverCtrl.text.trim(),
-          'clip_start_seconds': int.tryParse(startCtrl.text.trim()) ?? 0,
-          'duration_seconds': int.tryParse(durCtrl.text.trim()) ?? 30,
+          'cover_url':
+              coverCtrl.text.trim().isEmpty ? null : coverCtrl.text.trim(),
+          'clip_start_seconds': clipStartSec,
+          'duration_seconds': clipDurSec > 0 ? clipDurSec : 30,
           'mood': mood,
         };
         if (isEdit) {
@@ -253,7 +702,8 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
         await _loadTracks();
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text('Ralat: $e')));
         }
       } finally {
         if (mounted) setState(() => _saving = false);
@@ -264,14 +714,11 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
     artistCtrl.dispose();
     audioCtrl.dispose();
     coverCtrl.dispose();
-    startCtrl.dispose();
-    durCtrl.dispose();
   }
 
-  Widget _field(TextEditingController ctrl, String label, {bool isNumber = false}) {
+  Widget _field(TextEditingController ctrl, String label) {
     return TextField(
       controller: ctrl,
-      keyboardType: isNumber ? TextInputType.number : TextInputType.text,
       style: const TextStyle(color: Colors.white, fontSize: 13),
       decoration: InputDecoration(
         labelText: label,
@@ -292,55 +739,79 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
 
   Future<void> _deleteTrack(Map<String, dynamic> row) async {
     final id = row['id'].toString();
+    if (_playingRowId == id) {
+      await _stopListPreview();
+      if (mounted) setState(() => _playingRowId = null);
+    }
     await _db.from('feed_music_tracks').delete().eq('id', id);
     await _loadTracks();
   }
 
   @override
   Widget build(BuildContext context) {
+    final q = _searchQuery.trim().toLowerCase();
+    final visible = q.isEmpty
+        ? _tracks
+        : _tracks.where((t) {
+            return (t['title'] ?? '').toString().toLowerCase().contains(q) ||
+                (t['artist'] ?? '').toString().toLowerCase().contains(q) ||
+                (t['mood'] ?? '').toString().toLowerCase().contains(q);
+          }).toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Clean single-row toolbar (no duplicate back button!)
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
           child: Row(
             children: [
-              IconButton(
-                onPressed: widget.onBack,
-                icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01, color: Colors.white, size: 20),
-              ),
-              const SizedBox(width: 6),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Feed Music Library',
-                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+              Expanded(
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  decoration: InputDecoration(
+                    hintText: 'Cari lagu atau mood...',
+                    hintStyle: const TextStyle(color: Colors.white38, fontSize: 12.5),
+                    prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 18),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: 0.06),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
                     ),
-                    Text(
-                      'Manage royalty-free MP3 tracks hosted on Cloudflare R2 for Ngam Feed.',
-                      style: TextStyle(color: Colors.white60, fontSize: 12),
-                    ),
-                  ],
+                  ),
                 ),
               ),
+              const SizedBox(width: 10),
               ElevatedButton.icon(
                 onPressed: _saving ? null : () => _showTrackDialog(),
-                icon: const HugeIcon(icon: HugeIcons.strokeRoundedAdd01, color: Colors.white, size: 16),
-                label: const Text('Upload MP3'),
+                icon: const HugeIcon(
+                  icon: HugeIcons.strokeRoundedUpload01,
+                  color: Colors.white,
+                  size: 16,
+                ),
+                label: const Text(
+                  'Upload MP3',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFED0058),
+                  backgroundColor: _accent,
                   foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
             ],
           ),
         ),
+
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator(color: Color(0xFFED0058)))
-              : _tracks.isEmpty
+              ? const Center(child: CircularProgressIndicator(color: _accent))
+              : visible.isEmpty
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
@@ -349,17 +820,23 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                           children: [
                             const HugeIcon(
                               icon: HugeIcons.strokeRoundedMusicNote03,
-                              color: Color(0xFFED0058),
+                              color: _accent,
                               size: 48,
                             ),
                             const SizedBox(height: 12),
-                            const Text(
-                              'Belum ada lagu dalam pustaka Feed.',
-                              style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+                            Text(
+                              _tracks.isEmpty
+                                  ? 'Belum ada lagu dalam pustaka Feed.'
+                                  : 'Tiada lagu sepadan dengan carian.',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                             const SizedBox(height: 6),
                             const Text(
-                              'Tekan butang di bawah untuk muat naik fail MP3 terus ke Cloudflare R2.',
+                              'Muat naik fail MP3 terus ke Cloudflare R2 dan pilih bahagian lagu secara visual.',
                               textAlign: TextAlign.center,
                               style: TextStyle(color: Colors.white60, fontSize: 12.5),
                             ),
@@ -373,13 +850,21 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                               ),
                               label: const Text(
                                 'Upload Lagu MP3 (R2)',
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFFED0058),
+                                backgroundColor: _accent,
                                 foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 22,
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
                               ),
                             ),
                           ],
@@ -387,35 +872,59 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                       ),
                     )
                   : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                      itemCount: _tracks.length,
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                      itemCount: visible.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (_, i) {
-                        final row = _tracks[i];
+                        final row = visible[i];
+                        final id = row['id'].toString();
                         final active = row['is_active'] == true;
+                        final isPlaying = _playingRowId == id;
+                        final startSec =
+                            (row['clip_start_seconds'] as num?)?.toInt() ?? 0;
+                        final durSec =
+                            (row['duration_seconds'] as num?)?.toInt() ?? 30;
                         return Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: const Color(0xFF141824),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isPlaying
+                                  ? _accent.withValues(alpha: 0.6)
+                                  : Colors.white.withValues(alpha: 0.08),
+                            ),
                           ),
                           child: Row(
                             children: [
-                              Container(
-                                width: 42,
-                                height: 42,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  gradient: const LinearGradient(
-                                    colors: [Color(0xFFED0058), Color(0xFF7C3AED)],
+                              GestureDetector(
+                                onTap: () => _toggleListPreview(row),
+                                child: Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12),
+                                    gradient: const LinearGradient(
+                                      colors: [_accent, Color(0xFF7C3AED)],
+                                    ),
                                   ),
-                                ),
-                                alignment: Alignment.center,
-                                child: const HugeIcon(
-                                  icon: HugeIcons.strokeRoundedMusicNote03,
-                                  color: Colors.white,
-                                  size: 20,
+                                  alignment: Alignment.center,
+                                  child: isPlaying && _loadingRowPreview
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : Icon(
+                                          isPlaying
+                                              ? Icons.pause_rounded
+                                              : Icons.play_arrow_rounded,
+                                          color: Colors.white,
+                                          size: 24,
+                                        ),
                                 ),
                               ),
                               const SizedBox(width: 12),
@@ -425,22 +934,29 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                                   children: [
                                     Text(
                                       (row['title'] ?? '').toString(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 14,
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                    const SizedBox(height: 2),
+                                    const SizedBox(height: 3),
                                     Text(
-                                      '${row['artist'] ?? 'Ngam Audio'} · ${row['mood'] ?? 'trending'} · ${_fmtSec((row['clip_start_seconds'] as num?)?.toInt() ?? 0)} (${_fmtSec((row['duration_seconds'] as num?)?.toInt() ?? 30)})',
-                                      style: const TextStyle(color: Colors.white60, fontSize: 12),
+                                      '${row['artist'] ?? 'Ngam Audio'} · ${row['mood'] ?? 'trending'} · ${_fmtSec(startSec)}–${_fmtSec(startSec + durSec)} (${durSec}s)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white60,
+                                        fontSize: 11.5,
+                                      ),
                                     ),
                                   ],
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Edit',
+                                tooltip: 'Sunting',
                                 icon: const HugeIcon(
                                   icon: HugeIcons.strokeRoundedPencilEdit02,
                                   color: Color(0xFF38BDF8),
@@ -450,11 +966,11 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                               ),
                               Switch(
                                 value: active,
-                                activeColor: const Color(0xFFED0058),
+                                activeColor: _accent,
                                 onChanged: (_) => _toggleActive(row),
                               ),
                               IconButton(
-                                tooltip: 'Delete',
+                                tooltip: 'Padam',
                                 icon: const HugeIcon(
                                   icon: HugeIcons.strokeRoundedDelete02,
                                   color: Color(0xFFEF4444),

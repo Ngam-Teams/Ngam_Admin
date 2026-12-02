@@ -51,13 +51,31 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
     }
   }
 
-  Future<void> _showAddTrackDialog() async {
-    final titleCtrl = TextEditingController();
-    final artistCtrl = TextEditingController(text: 'Ngam Audio');
-    final audioCtrl = TextEditingController();
-    final coverCtrl = TextEditingController();
-    final durCtrl = TextEditingController(text: '30');
-    String mood = 'trending';
+  String _fmtSec(int sec) {
+    final s = sec < 0 ? 0 : sec;
+    final m = s ~/ 60;
+    final r = (s % 60).toString().padLeft(2, '0');
+    return '$m:$r';
+  }
+
+  Future<void> _showTrackDialog({Map<String, dynamic>? existing}) async {
+    final isEdit = existing != null;
+    final titleCtrl = TextEditingController(text: (existing?['title'] ?? '').toString());
+    final artistCtrl = TextEditingController(
+      text: (existing?['artist'] ?? 'Ngam Audio').toString(),
+    );
+    final audioCtrl = TextEditingController(text: (existing?['audio_url'] ?? '').toString());
+    final coverCtrl = TextEditingController(text: (existing?['cover_url'] ?? '').toString());
+    final startCtrl = TextEditingController(
+      text: ((existing?['clip_start_seconds'] as num?)?.toInt() ?? 0).toString(),
+    );
+    final durCtrl = TextEditingController(
+      text: ((existing?['duration_seconds'] as num?)?.toInt() ?? 30).toString(),
+    );
+    String mood = (existing?['mood'] ?? 'trending').toString();
+    if (!const ['trending', 'chill', 'upbeat', 'cafe'].contains(mood)) {
+      mood = 'trending';
+    }
     bool uploadingAudio = false;
     String? uploadError;
 
@@ -67,8 +85,8 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
         builder: (ctx, setDlg) => AlertDialog(
           backgroundColor: const Color(0xFF141824),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: const Text(
-            'Add Royalty-Free Track',
+          title: Text(
+            isEdit ? 'Edit Track' : 'Add Royalty-Free Track',
             style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
           ),
           content: SingleChildScrollView(
@@ -153,7 +171,17 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                 const SizedBox(height: 10),
                 _field(coverCtrl, 'Cover Image URL (optional)'),
                 const SizedBox(height: 10),
-                _field(durCtrl, 'Duration in seconds (e.g. 30)', isNumber: true),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _field(startCtrl, 'Start at (sec, e.g. 0)', isNumber: true),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _field(durCtrl, 'Duration (sec, e.g. 30)', isNumber: true),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   value: mood,
@@ -191,7 +219,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                 backgroundColor: const Color(0xFFED0058),
                 foregroundColor: Colors.white,
               ),
-              child: const Text('Save Track'),
+              child: Text(isEdit ? 'Update Track' : 'Save Track'),
             ),
           ],
         ),
@@ -201,16 +229,27 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
     if (ok == true) {
       setState(() => _saving = true);
       try {
-        await _db.from('feed_music_tracks').insert({
+        final payload = {
           'title': titleCtrl.text.trim(),
           'artist': artistCtrl.text.trim().isEmpty ? 'Ngam Audio' : artistCtrl.text.trim(),
           'audio_url': audioCtrl.text.trim(),
           'cover_url': coverCtrl.text.trim().isEmpty ? null : coverCtrl.text.trim(),
+          'clip_start_seconds': int.tryParse(startCtrl.text.trim()) ?? 0,
           'duration_seconds': int.tryParse(durCtrl.text.trim()) ?? 30,
           'mood': mood,
-          'is_active': true,
-          'created_by': _db.auth.currentUser?.id,
-        });
+        };
+        if (isEdit) {
+          await _db
+              .from('feed_music_tracks')
+              .update(payload)
+              .eq('id', existing['id'].toString());
+        } else {
+          await _db.from('feed_music_tracks').insert({
+            ...payload,
+            'is_active': true,
+            'created_by': _db.auth.currentUser?.id,
+          });
+        }
         await _loadTracks();
       } catch (e) {
         if (mounted) {
@@ -225,6 +264,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
     artistCtrl.dispose();
     audioCtrl.dispose();
     coverCtrl.dispose();
+    startCtrl.dispose();
     durCtrl.dispose();
   }
 
@@ -286,7 +326,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                 ),
               ),
               ElevatedButton.icon(
-                onPressed: _saving ? null : _showAddTrackDialog,
+                onPressed: _saving ? null : () => _showTrackDialog(),
                 icon: const HugeIcon(icon: HugeIcons.strokeRoundedAdd01, color: Colors.white, size: 16),
                 label: const Text('Upload MP3'),
                 style: ElevatedButton.styleFrom(
@@ -325,7 +365,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                             ),
                             const SizedBox(height: 18),
                             ElevatedButton.icon(
-                              onPressed: _saving ? null : _showAddTrackDialog,
+                              onPressed: _saving ? null : () => _showTrackDialog(),
                               icon: const HugeIcon(
                                 icon: HugeIcons.strokeRoundedUpload01,
                                 color: Colors.white,
@@ -393,11 +433,20 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      '${row['artist'] ?? 'Ngam Audio'} · ${row['mood'] ?? 'trending'} · ${row['duration_seconds'] ?? 30}s',
+                                      '${row['artist'] ?? 'Ngam Audio'} · ${row['mood'] ?? 'trending'} · ${_fmtSec((row['clip_start_seconds'] as num?)?.toInt() ?? 0)} (${_fmtSec((row['duration_seconds'] as num?)?.toInt() ?? 30)})',
                                       style: const TextStyle(color: Colors.white60, fontSize: 12),
                                     ),
                                   ],
                                 ),
+                              ),
+                              IconButton(
+                                tooltip: 'Edit',
+                                icon: const HugeIcon(
+                                  icon: HugeIcons.strokeRoundedPencilEdit02,
+                                  color: Color(0xFF38BDF8),
+                                  size: 18,
+                                ),
+                                onPressed: () => _showTrackDialog(existing: row),
                               ),
                               Switch(
                                 value: active,

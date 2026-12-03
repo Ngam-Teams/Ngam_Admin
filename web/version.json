@@ -1,6 +1,6 @@
 {
-  "version": "0.1.37",
-  "build_number": "20",
-  "released_at": "2026-12-02T09:51:32Z",
-  "changelog": "Baiki preview audio dalam Pustaka Muzik Feed supaya berhenti automatik bila tukar lagu atau keluar halaman."
+  "version": "0.1.38",
+  "build_number": "21",
+  "released_at": "2026-12-03T02:09:16Z",
+  "changelog": "Sekat menu tekan-lama muat turun media, klik kanan & pintasan Inspect pelayar."
 }

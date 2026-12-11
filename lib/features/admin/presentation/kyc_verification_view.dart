@@ -21,6 +21,7 @@ class _KycVerificationViewState extends State<KycVerificationView> {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _rows = [];
+  Map<String, String> _bankHolders = {};
 
   @override
   void initState() {
@@ -39,6 +40,15 @@ class _KycVerificationViewState extends State<KycVerificationView> {
           .select('*, businesses(business_name, business_phone)')
           .order('submitted_at', ascending: false);
       _rows = List<Map<String, dynamic>>.from(data as List);
+      _bankHolders = {};
+      try {
+        final comp = await _client.from('business_compliance').select('business_id, account_holder');
+        for (final c in (comp as List)) {
+          _bankHolders[c['business_id'].toString()] = (c['account_holder'] ?? '').toString();
+        }
+      } catch (_) {
+        // Admin mungkin tiada akses jadual ini; semakan bank dipaparkan sebagai 'tiada data'
+      }
     } catch (e) {
       _error = 'Gagal memuatkan data KYC: $e';
     }
@@ -168,6 +178,68 @@ class _KycVerificationViewState extends State<KycVerificationView> {
     );
   }
 
+  String _normIc(dynamic v) => (v ?? '').toString().replaceAll(RegExp(r'[^0-9]'), '');
+
+  /// 6 digit pertama IC = YYMMDD. Tahun 2 digit: >currentYY dianggap 19xx.
+  bool _icDobValid(String ic) {
+    if (ic.length != 12) return false;
+    final yy = int.parse(ic.substring(0, 2));
+    final mm = int.parse(ic.substring(2, 4));
+    final dd = int.parse(ic.substring(4, 6));
+    final nowYY = DateTime.now().year % 100;
+    final year = yy > nowYY ? 1900 + yy : 2000 + yy;
+    final d = DateTime(year, mm, dd);
+    return d.year == year && d.month == mm && d.day == dd && d.isBefore(DateTime.now());
+  }
+
+  Set<String> _nameTokens(String n) => n
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z\s]'), ' ')
+      .split(RegExp(r'\s+'))
+      .where((t) => t.length > 1 && !const {'bin', 'binti', 'bt', 'b', 'a/l', 'a/p', 'sdn', 'bhd'}.contains(t))
+      .toSet();
+
+  /// true = padan, false = tak padan, null = tiada data bank
+  bool? _bankMatches(Map<String, dynamic> r) {
+    final holder = _bankHolders[r['business_id'].toString()] ?? '';
+    if (holder.trim().isEmpty) return null;
+    final a = _nameTokens(r['owner_full_name']?.toString() ?? '');
+    final b = _nameTokens(holder);
+    if (a.isEmpty || b.isEmpty) return null;
+    return a.containsAll(b) || b.containsAll(a);
+  }
+
+  Widget _flag(bool? ok, String okText, String badText, [String naText = '']) {
+    final color = ok == null ? Colors.white38 : (ok ? Colors.greenAccent : Colors.redAccent);
+    final icon = ok == null ? Icons.help_outline : (ok ? Icons.check_circle : Icons.warning_amber_rounded);
+    final text = ok == null ? naText : (ok ? okText : badText);
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 6),
+        Expanded(child: Text(text, style: TextStyle(color: color, fontSize: 12))),
+      ]),
+    );
+  }
+
+  Widget _checks(Map<String, dynamic> r) {
+    final ic = _normIc(r['ic_number']);
+    final dupCount = _rows.where((x) => x['business_id'] != r['business_id'] && _normIc(x['ic_number']) == ic).length;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: Colors.black26, borderRadius: BorderRadius.circular(10)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Semakan automatik', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
+        _flag(_icDobValid(ic), 'Format IC & tarikh lahir sah', 'IC tidak sah / tarikh lahir mustahil'),
+        _flag(dupCount == 0, 'IC tidak digunakan akaun lain', 'IC sama digunakan $dupCount akaun lain!'),
+        _flag(_bankMatches(r), 'Nama akaun bank sepadan dengan nama pemilik', 'Nama akaun bank TIDAK sepadan dengan nama pemilik',
+            'Akaun bank belum diisi / tiada data'),
+      ]),
+    );
+  }
+
   Widget _card(Map<String, dynamic> r) {
     final biz = r['businesses'] as Map?;
     final isSsm = r['entity_type'] == 'ssm';
@@ -212,6 +284,7 @@ class _KycVerificationViewState extends State<KycVerificationView> {
               child: Text('Sebab tolak: ${r['reject_reason']}',
                   style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
             ),
+          _checks(r),
           const SizedBox(height: 10),
           Wrap(spacing: 8, runSpacing: 6, children: [
             for (final d in docs)

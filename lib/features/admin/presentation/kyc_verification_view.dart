@@ -276,6 +276,10 @@ class _KycVerificationViewState extends State<KycVerificationView> {
               style: const TextStyle(color: Colors.white70, fontSize: 13)),
           Text('Nama: ${r['owner_full_name']}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
           SelectableText('No. IC: ${r['ic_number']}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          if ((r['licence_no'] ?? '').toString().isNotEmpty)
+            Text('Lesen/permit: ${r['licence_no']}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          Text(r['consent_at'] != null ? 'Persetujuan PDPA: ${r['consent_at']}' : 'Persetujuan PDPA: tiada',
+              style: TextStyle(color: r['consent_at'] != null ? Colors.white54 : Colors.redAccent, fontSize: 12)),
           if (biz?['business_phone'] != null)
             Text('Tel: ${biz!['business_phone']}', style: const TextStyle(color: Colors.white54, fontSize: 12)),
           if ((r['reject_reason'] ?? '').toString().isNotEmpty)

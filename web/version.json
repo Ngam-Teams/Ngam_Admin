@@ -1,6 +1,6 @@
 {
-  "version": "0.1.40",
-  "build_number": 23,
-  "released_at": "2026-12-11T16:07:20Z",
-  "changelog": "Keselamatan: kunci R2 dialih ke pelayan (presigned URL); KYC: persetujuan PDPA, lesen industri; emel wajib"
+  "version": "0.1.41",
+  "build_number": 24,
+  "released_at": "2026-12-13T04:20:40Z",
+  "changelog": "Keselamatan: migrasi SQL stay_room_secrets & RPC get_booking_checkin_secrets"
 }

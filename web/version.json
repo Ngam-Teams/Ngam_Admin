@@ -1,6 +1,6 @@
 {
-  "version": "0.1.42",
-  "build_number": 25,
-  "released_at": "2026-12-14T15:37:38Z",
-  "changelog": "Auth: halaman log masuk Ngam Admin 1:1 gaya Ngam Business & terus ke /login bila belum log masuk"
+  "version": "0.1.43",
+  "build_number": 26,
+  "released_at": "2026-12-14T15:55:46Z",
+  "changelog": "Auth: padankan reka bentuk log masuk Ngam Admin 1:1 sebijik dengan Ngam & Ngam Business (latar hero, lencana bulat Ngam, butang pil)"
 }

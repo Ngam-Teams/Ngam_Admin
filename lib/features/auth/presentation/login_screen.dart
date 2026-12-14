@@ -6,8 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/app_update_service.dart';
 
 /// ============================================================================
-/// Ngam Admin — Super Admin Auth Portal
-/// 1:1 matching Ngam & Ngam Business split/glass login design.
+/// Ngam Admin — Super Admin Auth Portal (1:1 matching Ngam & Ngam Business)
 /// ============================================================================
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -30,7 +29,6 @@ class _LoginScreenState extends State<LoginScreen>
 
   static const Color _accentBlue = Color(0xFF2196F3);
   static const Color _accentBlueGlow = Color(0xFF42A5F5);
-  static const Color _bgDark = Color(0xFF0A0A0A);
 
   @override
   void initState() {
@@ -66,7 +64,7 @@ class _LoginScreenState extends State<LoginScreen>
       if (mounted) context.go('/admin');
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
-    } catch (e) {
+    } catch (_) {
       if (mounted) setState(() => _error = 'Log masuk gagal. Sila cuba lagi.');
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -79,39 +77,31 @@ class _LoginScreenState extends State<LoginScreen>
     final isWide = size.width >= 900;
 
     return Scaffold(
-      backgroundColor: _bgDark,
+      backgroundColor: const Color(0xFF0A0A0A),
       body: Stack(
+        fit: StackFit.expand,
         children: [
-          // Ambient Ngam Glow Orbs
-          Positioned(
-            top: -120,
-            left: -80,
-            child: Container(
-              width: 340,
-              height: 340,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [_accentBlue.withValues(alpha: 0.22), Colors.transparent],
-                ),
-              ),
-            ),
+          // 1. Full-bleed Ngam Hero Background Photo (exact match to Ngam & Ngam Business)
+          Image.asset(
+            'assets/admin_hero_bg.png',
+            fit: BoxFit.cover,
           ),
-          Positioned(
-            bottom: -140,
-            right: -100,
-            child: Container(
-              width: 380,
-              height: 380,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: [_accentBlueGlow.withValues(alpha: 0.16), Colors.transparent],
-                ),
+          // 2. Dark cinematic overlay
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.70),
+                  Colors.black.withValues(alpha: 0.80),
+                  Colors.black.withValues(alpha: 0.90),
+                ],
               ),
             ),
           ),
 
+          // 3. Main Content
           SafeArea(
             child: FadeTransition(
               opacity: _fadeAnim,
@@ -134,7 +124,7 @@ class _LoginScreenState extends State<LoginScreen>
                     )
                   : Center(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 420),
                           child: _buildAuthCard(isWide: false),
@@ -148,6 +138,28 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
+  Widget _buildNgamCircleBadge() {
+    return Container(
+      width: 64,
+      height: 64,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.45),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white.withValues(alpha: 0.35), width: 1),
+      ),
+      child: const Text(
+        'Ngam',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.3,
+        ),
+      ),
+    );
+  }
+
   Widget _buildLeftBranding() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 56),
@@ -155,24 +167,32 @@ class _LoginScreenState extends State<LoginScreen>
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: Image.asset('assets/app.png', width: 64, height: 64),
-          ),
-          const SizedBox(height: 24),
+          _buildNgamCircleBadge(),
+          const SizedBox(height: 20),
           const Text(
-            'Ngam Admin',
+            'N G A M   A D M I N',
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 3.5,
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'SUPER ADMIN\nPORTAL',
             style: TextStyle(
               color: Colors.white,
               fontSize: 40,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -1.0,
+              fontWeight: FontWeight.w900,
+              height: 1.1,
+              letterSpacing: -0.5,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           const Text(
             'Pusat kawalan Super Admin untuk pemantauan premis, pengesahan KYC, hasil platform & operasi Ngam.',
-            style: TextStyle(color: Color(0xFFB3B3B3), fontSize: 15, height: 1.5),
+            style: TextStyle(color: Color(0xFFB3B3B3), fontSize: 14.5, height: 1.5),
           ),
         ],
       ),
@@ -184,57 +204,57 @@ class _LoginScreenState extends State<LoginScreen>
       mainAxisSize: MainAxisSize.min,
       children: [
         if (!isWide) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(18),
-            child: Image.asset('assets/app.png', width: 60, height: 60),
-          ),
-          const SizedBox(height: 16),
+          _buildNgamCircleBadge(),
+          const SizedBox(height: 12),
           const Text(
-            'Ngam Admin',
+            'N G A M   A D M I N',
             style: TextStyle(
-              color: Colors.white,
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
+              color: Colors.white70,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 3.5,
             ),
           ),
-          const SizedBox(height: 4),
-          const Text(
-            'Super Admin Portal',
-            style: TextStyle(color: Color(0xFFB3B3B3), fontSize: 13.5),
-          ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
         ],
         ClipRRect(
           borderRadius: BorderRadius.circular(24),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
             child: Container(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 26),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.05),
+                color: Colors.white.withValues(alpha: 0.06),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
               ),
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Log Masuk',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
+                    const Center(
+                      child: Text(
+                        'LOG MASUK\nADMIN',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          height: 1.15,
+                          letterSpacing: 0.5,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Akses terhad kepada Super Admin yang disahkan sahaja.',
-                      style: TextStyle(color: Color(0xFFB3B3B3), fontSize: 12.5),
+                    const SizedBox(height: 8),
+                    const Center(
+                      child: Text(
+                        'Masuk untuk menguruskan platform Ngam',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Color(0xFFB3B3B3), fontSize: 13),
+                      ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 24),
                     if (_error != null) ...[
                       Container(
                         width: double.infinity,
@@ -251,8 +271,8 @@ class _LoginScreenState extends State<LoginScreen>
                         ),
                       ),
                     ],
-                    _fieldLabel('Emel'),
-                    const SizedBox(height: 6),
+                    _fieldLabel('ALAMAT E-MEL ADMIN'),
+                    const SizedBox(height: 8),
                     TextFormField(
                       controller: _emailCtrl,
                       keyboardType: TextInputType.emailAddress,
@@ -264,9 +284,9 @@ class _LoginScreenState extends State<LoginScreen>
                       validator: (v) =>
                           (v == null || !v.contains('@')) ? 'Masukkan emel yang sah' : null,
                     ),
-                    const SizedBox(height: 14),
-                    _fieldLabel('Kata Laluan'),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 16),
+                    _fieldLabel('KATA LALUAN'),
+                    const SizedBox(height: 8),
                     TextFormField(
                       controller: _passwordCtrl,
                       obscureText: _obscurePassword,
@@ -279,8 +299,8 @@ class _LoginScreenState extends State<LoginScreen>
                           onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
                           icon: Icon(
                             _obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
                             color: Colors.white54,
                             size: 18,
                           ),
@@ -289,22 +309,22 @@ class _LoginScreenState extends State<LoginScreen>
                       validator: (v) =>
                           (v == null || v.length < 6) ? 'Kata laluan terlalu pendek' : null,
                     ),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 24),
                     GestureDetector(
                       onTap: _loading ? null : _signIn,
                       child: Container(
                         width: double.infinity,
-                        height: 48,
+                        height: 50,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
                             colors: [_accentBlue, _accentBlueGlow],
                           ),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(50),
                           boxShadow: [
                             BoxShadow(
-                              color: _accentBlue.withValues(alpha: 0.32),
-                              blurRadius: 14,
+                              color: _accentBlue.withValues(alpha: 0.40),
+                              blurRadius: 18,
                               offset: const Offset(0, 6),
                             ),
                           ],
@@ -319,11 +339,12 @@ class _LoginScreenState extends State<LoginScreen>
                                 ),
                               )
                             : const Text(
-                                'Log Masuk',
+                                'LOG MASUK KE PORTAL',
                                 style: TextStyle(
                                   color: Colors.white,
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.0,
                                 ),
                               ),
                       ),
@@ -334,13 +355,13 @@ class _LoginScreenState extends State<LoginScreen>
             ),
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         ValueListenableBuilder<String>(
           valueListenable: AppUpdateService.versionNotifier,
           builder: (_, ver, __) => Text(
             'Ngam Admin $ver',
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.4),
+              color: Colors.white.withValues(alpha: 0.45),
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
             ),
@@ -354,8 +375,9 @@ class _LoginScreenState extends State<LoginScreen>
         label,
         style: const TextStyle(
           color: Colors.white70,
-          fontSize: 12.5,
-          fontWeight: FontWeight.w600,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.0,
         ),
       );
 
@@ -366,7 +388,7 @@ class _LoginScreenState extends State<LoginScreen>
   }) =>
       InputDecoration(
         hintText: hint,
-        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.32), fontSize: 13.5),
+        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.35), fontSize: 13.5),
         prefixIcon: Padding(
           padding: const EdgeInsets.all(13),
           child: HugeIcon(icon: icon, color: Colors.white54, size: 18),
@@ -377,11 +399,11 @@ class _LoginScreenState extends State<LoginScreen>
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),

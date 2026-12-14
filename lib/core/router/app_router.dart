@@ -1,3 +1,4 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
 // =============================================================================
 // AppRouter
 // GoRouter configuration with super_admin guard (§5.1).
@@ -64,9 +65,13 @@ class _UnauthorizedScreen extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 final appRouter = GoRouter(
-  initialLocation: '/admin',
+  initialLocation: '/login',
   redirect: (context, state) {
-    return null; // Allow immediate non-blocking entry
+    final loggedIn = Supabase.instance.client.auth.currentUser != null;
+    final isLogin = state.matchedLocation == '/login';
+    if (!loggedIn && !isLogin) return '/login';
+    if (loggedIn && isLogin) return '/admin';
+    return null;
   },
   routes: [
     GoRoute(

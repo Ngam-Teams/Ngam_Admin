@@ -1,6 +1,6 @@
 {
-  "version": "0.1.41",
-  "build_number": 24,
-  "released_at": "2026-12-13T04:20:40Z",
-  "changelog": "Keselamatan: migrasi SQL stay_room_secrets & RPC get_booking_checkin_secrets"
+  "version": "0.1.42",
+  "build_number": 25,
+  "released_at": "2026-12-14T15:37:38Z",
+  "changelog": "Auth: halaman log masuk Ngam Admin 1:1 gaya Ngam Business & terus ke /login bila belum log masuk"
 }

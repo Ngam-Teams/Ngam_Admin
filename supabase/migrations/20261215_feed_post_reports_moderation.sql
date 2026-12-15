@@ -54,7 +54,7 @@ CREATE POLICY "Admins can view all feed post reports"
   USING (
     reporter_id = auth.uid()
     OR EXISTS (
-      SELECT 1 FROM public.profiles p
+      SELECT 1 FROM public.users p
       WHERE p.id = auth.uid()
         AND LOWER(COALESCE(p.role, '')) IN ('admin', 'super_admin', 'superadmin', 'moderator', 'staff')
     )
@@ -67,7 +67,7 @@ CREATE POLICY "Admins can update feed post reports"
   TO authenticated
   USING (
     EXISTS (
-      SELECT 1 FROM public.profiles p
+      SELECT 1 FROM public.users p
       WHERE p.id = auth.uid()
         AND LOWER(COALESCE(p.role, '')) IN ('admin', 'super_admin', 'superadmin', 'moderator', 'staff')
     )

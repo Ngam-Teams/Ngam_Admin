@@ -51,7 +51,7 @@ class _FeedModerationViewState extends State<FeedModerationView> {
       if (reporterIds.isNotEmpty) {
         try {
           final pRows = await _client
-              .from('profiles')
+              .from('users')
               .select('id, full_name, email')
               .inFilter('id', reporterIds);
           for (final p in (pRows as List).whereType<Map>()) {

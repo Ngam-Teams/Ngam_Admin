@@ -1,6 +1,11 @@
 {
   "version": "0.1.44",
   "build_number": 27,
+<<<<<<< HEAD
   "released_at": "2026-12-15T14:17:27Z",
   "changelog": "Tambah panel Moderasi Feed & Laporan Kandungan untuk menyemak laporan & dislike pos Ngam Feed (Abaikan, Selesai + Nota, atau Padam Pos)"
+=======
+  "released_at": "2026-12-15T14:29:44Z",
+  "changelog": "Prestasi PWA: aktifkan WebAssembly (--wasm), tree-shake font ikon, preconnect/preload & mampatkan aset besar"
+>>>>>>> ad7a8ae (perf(pwa): enable --wasm, icon tree-shaking, preconnect/preload, parallel startup & asset compression (v0.1.44+27))
 }

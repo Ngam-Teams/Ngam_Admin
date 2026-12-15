@@ -1,6 +1,6 @@
 {
-  "version": "0.1.43",
-  "build_number": 26,
-  "released_at": "2026-12-14T15:55:46Z",
-  "changelog": "Auth: padankan reka bentuk log masuk Ngam Admin 1:1 sebijik dengan Ngam & Ngam Business (latar hero, lencana bulat Ngam, butang pil)"
+  "version": "0.1.44",
+  "build_number": 27,
+  "released_at": "2026-12-15T14:17:27Z",
+  "changelog": "Tambah panel Moderasi Feed & Laporan Kandungan untuk menyemak laporan & dislike pos Ngam Feed (Abaikan, Selesai + Nota, atau Padam Pos)"
 }

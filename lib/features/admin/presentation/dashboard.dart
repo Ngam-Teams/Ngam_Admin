@@ -27,6 +27,7 @@ import 'platform_revenue_view.dart';
 import 'subscription_manager_view.dart';
 import 'support_tickets_view.dart';
 import 'disputes_view.dart';
+import 'feed_moderation_view.dart';
 import 'widgets/bottom_nav.dart';
 import '../../../core/services/app_update_service.dart';
 
@@ -581,6 +582,7 @@ class _DashboardState extends State<Dashboard> {
         'subscriptions' => 'Plans & Overrides',
         'tickets' => 'Pusat Tiket & Lapor Bug',
         'disputes' => 'Pusat Pertikaian (Pemerhati & Penentu)',
+        'feed_moderation' => 'Moderasi Feed & Laporan Kandungan',
         'music' => 'Pustaka Muzik Feed',
         _ => 'Super Admin',
       };
@@ -606,6 +608,7 @@ class _DashboardState extends State<Dashboard> {
         'subscriptions' => SubscriptionManagerView(onBack: () => setState(() => _activeSubView = null)),
         'tickets' => SupportTicketsView(onBack: () => setState(() => _activeSubView = null)),
         'disputes' => DisputesView(onBack: () => setState(() => _activeSubView = null)),
+        'feed_moderation' => FeedModerationView(onBack: () => setState(() => _activeSubView = null)),
         'music' => FeedMusicLibraryView(onBack: () => setState(() => _activeSubView = null)),
         _ => _buildOverviewPage(isDesktop),
       };
@@ -1176,6 +1179,8 @@ class _DashboardState extends State<Dashboard> {
                           Expanded(child: _buildCommandCard(commands[6])),
                           const SizedBox(width: 12),
                           Expanded(child: disputesCard),
+                          const SizedBox(width: 12),
+                          Expanded(child: feedModCard),
                           const SizedBox(width: 12),
                           Expanded(child: musicCard),
                         ],

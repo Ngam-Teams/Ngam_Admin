@@ -1180,8 +1180,6 @@ class _DashboardState extends State<Dashboard> {
                           const SizedBox(width: 12),
                           Expanded(child: disputesCard),
                           const SizedBox(width: 12),
-                          Expanded(child: feedModCard),
-                          const SizedBox(width: 12),
                           Expanded(child: musicCard),
                         ],
                       ),

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../core/services/r2_storage_service.dart';
+import '../../../core/utils/mp3_metadata_parser.dart';
 
 /// Admin view to manage royalty-free Feed Music Library (`public.feed_music_tracks`).
 /// Features direct Cloudflare R2 MP3 upload, automatic audio duration detection,
@@ -342,6 +343,8 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                                       uploadingAudio = true;
                                       uploadError = null;
                                     });
+                                    // Ekstrak metadata ID3v2 (tajuk, artis & gambar cover) secara automatik
+                                    final meta = Mp3Metadata.parse(bytes);
                                     final ext = (f.extension ?? 'mp3').toLowerCase();
                                     final mime = ext == 'm4a'
                                         ? 'audio/mp4'
@@ -352,11 +355,35 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                                       folder: 'feed_music',
                                       mimeType: mime,
                                     );
+                                    String? uploadedCoverUrl;
+                                    if (meta.coverBytes != null && coverCtrl.text.trim().isEmpty) {
+                                      try {
+                                        final coverMime = meta.coverMimeType ?? 'image/jpeg';
+                                        final coverExt = coverMime.contains('png') ? 'png' : 'jpg';
+                                        final baseName = f.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+                                        uploadedCoverUrl = await R2StorageService().uploadMedia(
+                                          bytes: meta.coverBytes!,
+                                          fileName: '${baseName}_cover.$coverExt',
+                                          folder: 'feed_music_covers',
+                                          mimeType: coverMime,
+                                        );
+                                      } catch (_) {}
+                                    }
                                     setDlg(() {
                                       audioCtrl.text = url;
                                       if (titleCtrl.text.trim().isEmpty) {
-                                        titleCtrl.text =
-                                            f.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+                                        titleCtrl.text = (meta.title != null && meta.title!.isNotEmpty)
+                                            ? meta.title!
+                                            : f.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+                                      }
+                                      if (meta.artist != null &&
+                                          meta.artist!.isNotEmpty &&
+                                          (artistCtrl.text.trim().isEmpty ||
+                                              artistCtrl.text.trim() == 'Ngam Audio')) {
+                                        artistCtrl.text = meta.artist!;
+                                      }
+                                      if (uploadedCoverUrl != null && uploadedCoverUrl.isNotEmpty) {
+                                        coverCtrl.text = uploadedCoverUrl;
                                       }
                                       uploadingAudio = false;
                                     });

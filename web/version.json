@@ -1,6 +1,6 @@
 {
-  "version": "0.1.51",
-  "build_number": 34,
-  "released_at": "2026-12-26T11:15:13Z",
-  "changelog": "Tambah butang Teruskan dengan Google (Google OAuth) pada skrin Log Masuk Ngam Admin."
+  "version": "0.1.52",
+  "build_number": 35,
+  "released_at": "2026-12-26T17:11:28Z",
+  "changelog": "Tutup & kunci sepenuhnya Edge Function legasi billplz-manager (410 Gone), gantikan paparan bil kepada CHIP Asia Gateway dengan metrik invois sebenar, dan buang butang jana invois/kedai palsu sebelum pelancaran."
 }

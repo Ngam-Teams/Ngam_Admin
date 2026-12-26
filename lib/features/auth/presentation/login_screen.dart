@@ -95,8 +95,8 @@ class _LoginScreenState extends State<LoginScreen>
             'Total control,\nsecure operations.',
           ),
           heroSubtitle: _t(
-            'Pusat kawalan Super Admin untuk pemantauan premis, pengesahan KYC, hasil platform & operasi Ngam.',
-            'Super Admin command center for merchant oversight, KYC verification, platform revenue & Ngam operations.',
+            'Pusat kawalan Super Admin untuk premis,\npengesahan KYC & operasi platform Ngam.',
+            'Super Admin command center for merchants,\nKYC verification & platform operations.',
           ),
           features: [
             NgamAuthFeatureItem(
@@ -126,17 +126,6 @@ class _LoginScreenState extends State<LoginScreen>
           languageTooltip: _t('Tukar Bahasa', 'Change Language'),
           onToggleTheme: () => setState(() => _isDark = !_isDark),
           themeTooltip: _t('Tukar Tema', 'Toggle Theme'),
-          footerExtra: ValueListenableBuilder<String>(
-            valueListenable: AppUpdateService.versionNotifier,
-            builder: (_, ver, __) => Text(
-              'Ngam Admin v$ver',
-              style: TextStyle(
-                color: palette.textMuted,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
           card: _buildAuthForm(palette),
         ),
       ),
@@ -155,12 +144,12 @@ class _LoginScreenState extends State<LoginScreen>
             textAlign: TextAlign.center,
             style: TextStyle(
               color: palette.textPrimary,
-              fontSize: 22,
+              fontSize: 21,
               fontWeight: FontWeight.w800,
-              letterSpacing: 0.3,
+              letterSpacing: 0.2,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             _t(
               'Masuk untuk menguruskan platform Ngam',
@@ -169,17 +158,17 @@ class _LoginScreenState extends State<LoginScreen>
             textAlign: TextAlign.center,
             style: TextStyle(
               color: palette.textSecondary,
-              fontSize: 13,
-              height: 1.4,
+              fontSize: 12.5,
+              height: 1.35,
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 18),
 
           if (_error != null) ...[
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              margin: const EdgeInsets.only(bottom: 16),
+              margin: const EdgeInsets.only(bottom: 14),
               decoration: BoxDecoration(
                 color: NgamAuthPalette.errorRed.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(14),
@@ -219,7 +208,7 @@ class _LoginScreenState extends State<LoginScreen>
               letterSpacing: 0.6,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           TextFormField(
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
@@ -233,7 +222,7 @@ class _LoginScreenState extends State<LoginScreen>
                 ? _t('Masukkan e-mel yang sah', 'Enter a valid email')
                 : null,
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
 
           Text(
             _t('KATA LALUAN', 'PASSWORD'),
@@ -244,7 +233,7 @@ class _LoginScreenState extends State<LoginScreen>
               letterSpacing: 0.6,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           TextFormField(
             controller: _passwordCtrl,
             obscureText: _obscurePassword,
@@ -270,10 +259,10 @@ class _LoginScreenState extends State<LoginScreen>
                 ? _t('Kata laluan terlalu pendek', 'Password is too short')
                 : null,
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 18),
 
           SizedBox(
-            height: 50,
+            height: 46,
             child: ElevatedButton(
               onPressed: _loading ? null : _signIn,
               style: ElevatedButton.styleFrom(
@@ -294,12 +283,12 @@ class _LoginScreenState extends State<LoginScreen>
                       ),
                     )
                   : Text(
-                      _t('LOG MASUK KE PORTAL', 'SIGN IN TO PORTAL'),
+                      _t('Log Masuk ke Portal', 'Sign In to Portal'),
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.8,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.3,
                       ),
                     ),
             ),

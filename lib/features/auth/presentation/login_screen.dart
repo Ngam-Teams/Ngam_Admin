@@ -121,7 +121,10 @@ class _LoginScreenState extends State<LoginScreen>
               ),
             ),
           ],
-          copyrightText: '© 2026 Ngam Admin • Super Admin Control Plane',
+          copyrightText: _t(
+            '© 2026 Ngam Admin\nPusat Kawalan Platform',
+            '© 2026 Ngam Admin\nPlatform Control Center',
+          ),
           onToggleLanguage: () => setState(() => _isMs = !_isMs),
           languageTooltip: _t('Tukar Bahasa', 'Change Language'),
           onToggleTheme: () => setState(() => _isDark = !_isDark),
@@ -269,6 +272,9 @@ class _LoginScreenState extends State<LoginScreen>
                 backgroundColor: NgamAuthPalette.accentBlue,
                 foregroundColor: Colors.white,
                 elevation: 0,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),

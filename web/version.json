@@ -1,6 +1,6 @@
 {
-  "version": "0.1.46",
-  "build_number": 29,
-  "released_at": "2026-12-22T13:07:10Z",
-  "changelog": "Auto-ekstrak metadata MP3 (tajuk, artis & gambar cover ID3v2) dan auto-upload cover ke Cloudflare R2 semasa muat naik lagu."
+  "version": "0.1.47",
+  "build_number": 30,
+  "released_at": "2026-12-26T05:27:30Z",
+  "changelog": "Reka bentuk semula skrin Log Masuk Aurora 60fps (2 lajur desktop + mudah alih, mod Gelap & Cerah, logo rasmi Ngam)."
 }

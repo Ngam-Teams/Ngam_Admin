@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -53,6 +54,39 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   String _t(String ms, String en) => _isMs ? ms : en;
+
+  Future<void> _handleGoogleSignIn() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await Supabase.instance.client.auth.signInWithOAuth(
+        OAuthProvider.google,
+        redirectTo: kIsWeb ? Uri.base.origin : null,
+      );
+      if (mounted && Supabase.instance.client.auth.currentUser != null) {
+        context.go('/admin');
+      }
+    } on AuthException catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.message;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = _t(
+            'Log masuk Google gagal. Sila cuba lagi.',
+            'Google sign in failed. Please try again.',
+          );
+          _loading = false;
+        });
+      }
+    }
+  }
 
   Future<void> _signIn() async {
     if (!_formKey.currentState!.validate()) return;
@@ -304,6 +338,63 @@ class _LoginScreenState extends State<LoginScreen>
                         letterSpacing: 0.3,
                       ),
                     ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Divider
+          Row(
+            children: [
+              Expanded(child: Container(height: 1, color: palette.dividerColor)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  _t('atau', 'or'),
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    color: palette.textMuted,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Expanded(child: Container(height: 1, color: palette.dividerColor)),
+            ],
+          ),
+          const SizedBox(height: 11),
+
+          // Continue with Google Button
+          SizedBox(
+            height: 44,
+            child: OutlinedButton(
+              onPressed: _loading ? null : _handleGoogleSignIn,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: palette.textPrimary,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                backgroundColor: palette.secondaryBtnBg,
+                side: BorderSide(color: palette.secondaryBtnBorder, width: 1),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Image.asset('assets/google_logo.png', width: 18, height: 18),
+                  const SizedBox(width: 10),
+                  Text(
+                    _t('Teruskan dengan Google', 'Continue with Google'),
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],

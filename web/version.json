@@ -1,6 +1,6 @@
 {
-  "version": "0.1.50",
-  "build_number": 33,
-  "released_at": "2026-12-26T11:02:38Z",
-  "changelog": "Aurora penuh skrin tanpa garisan, glassmorphism 5px, selaras font Outfit/Inter & sinkron warna status bar PWA."
+  "version": "0.1.51",
+  "build_number": 34,
+  "released_at": "2026-12-26T11:15:13Z",
+  "changelog": "Tambah butang Teruskan dengan Google (Google OAuth) pada skrin Log Masuk Ngam Admin."
 }

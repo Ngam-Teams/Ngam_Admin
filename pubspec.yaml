@@ -1,7 +1,7 @@
 name: ngam_admin
 description: "Ngam Admin – Super Admin portal for the multi-tenant SaaS ecosystem."
 publish_to: 'none'
-version: 0.1.50+33
+version: 0.1.51+34
 environment:
   sdk: ^3.8.1
 
@@ -59,3 +59,4 @@ flutter:
     - assets/app.png
     - assets/splash.png
     - assets/admin_hero_bg.png
+    - assets/google_logo.png

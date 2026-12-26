@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://pub-223cf565e08d4abe8b90f8d07ba9be34.r2.dev" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800;900&display=swap" rel="stylesheet">
   <link rel="preload" href="flutter_bootstrap.js" as="script">
 
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
@@ -18,7 +19,21 @@
   <meta name="author" content="Ngam Admin">
   <meta name="application-name" content="Ngam Admin">
   <meta name="app-version" content="0.1.26">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#0C0C0C">
+  <script>
+    window.updatePwaThemeColor = function(isDark) {
+      var color = isDark ? '#0C0C0C' : '#F2F2F7';
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'theme-color';
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute('content', color);
+      if (document.documentElement) document.documentElement.style.backgroundColor = color;
+      if (document.body) document.body.style.backgroundColor = color;
+    };
+  </script>
   <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport">
   <link rel="canonical" href="https://admin.ngam.dev/">
 

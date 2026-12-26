@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/app_update_service.dart';
+import '../../../core/utils/pwa_theme_bridge.dart';
 import '../../../widgets/ngam_aurora_auth_shell.dart';
 
 /// ============================================================================
@@ -33,6 +34,7 @@ class _LoginScreenState extends State<LoginScreen>
   @override
   void initState() {
     super.initState();
+    applyAppThemeOverlay(_isDark);
     AppUpdateService.getAppVersion();
     AppUpdateService.checkForUpdate();
     _fadeCtrl = AnimationController(
@@ -127,7 +129,10 @@ class _LoginScreenState extends State<LoginScreen>
           ),
           onToggleLanguage: () => setState(() => _isMs = !_isMs),
           languageTooltip: _t('Tukar Bahasa', 'Change Language'),
-          onToggleTheme: () => setState(() => _isDark = !_isDark),
+          onToggleTheme: () {
+            setState(() => _isDark = !_isDark);
+            applyAppThemeOverlay(_isDark);
+          },
           themeTooltip: _t('Tukar Tema', 'Toggle Theme'),
           card: _buildAuthForm(palette),
         ),
@@ -146,6 +151,7 @@ class _LoginScreenState extends State<LoginScreen>
             _t('Log Masuk Admin', 'Admin Sign In'),
             textAlign: TextAlign.center,
             style: TextStyle(
+              fontFamily: 'Outfit',
               color: palette.textPrimary,
               fontSize: 21,
               fontWeight: FontWeight.w800,
@@ -291,6 +297,7 @@ class _LoginScreenState extends State<LoginScreen>
                   : Text(
                       _t('Log Masuk ke Portal', 'Sign In to Portal'),
                       style: const TextStyle(
+                        fontFamily: 'Outfit',
                         color: Colors.white,
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,

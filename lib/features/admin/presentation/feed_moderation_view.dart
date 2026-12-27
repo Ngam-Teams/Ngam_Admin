@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/services/admin_env_service.dart';
 
 /// Feed Content Moderation panel for Ngam Admin.
 /// Displays all user-submitted feed post reports and dislikes from `feed_post_reports`
@@ -15,7 +16,7 @@ class FeedModerationView extends StatefulWidget {
 }
 
 class _FeedModerationViewState extends State<FeedModerationView> {
-  final _client = Supabase.instance.client;
+  SupabaseClient get _client => AdminEnvService.instance.client;
   List<Map<String, dynamic>> _reports = [];
   Map<String, String> _reporterNames = {};
   bool _isLoading = true;

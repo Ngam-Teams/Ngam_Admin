@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/services/admin_env_service.dart';
 import '../../../widgets/glass_toast.dart';
 
 /// Papan semakan KYC peniaga (IC / SSM). Data sebenar daripada `business_kyc`.
@@ -15,7 +16,7 @@ class KycVerificationView extends StatefulWidget {
 }
 
 class _KycVerificationViewState extends State<KycVerificationView> {
-  final _client = Supabase.instance.client;
+  SupabaseClient get _client => AdminEnvService.instance.client;
   String _filter = 'pending';
   String _query = '';
   bool _loading = true;
@@ -42,15 +43,19 @@ class _KycVerificationViewState extends State<KycVerificationView> {
       _rows = List<Map<String, dynamic>>.from(data as List);
       _bankHolders = {};
       try {
-        final comp = await _client.from('business_compliance').select('business_id, account_holder');
+        final comp = await _client
+            .from('business_compliance')
+            .select('business_id, account_holder');
         for (final c in (comp as List)) {
-          _bankHolders[c['business_id'].toString()] = (c['account_holder'] ?? '').toString();
+          _bankHolders[c['business_id'].toString()] =
+              (c['account_holder'] ?? '').toString();
         }
       } catch (_) {
         // Admin mungkin tiada akses jadual ini; semakan bank dipaparkan sebagai 'tiada data'
       }
     } catch (e) {
-      _error = 'Gagal memuatkan data KYC: $e';
+      final env = AdminEnvService.instance.currentEnv.label;
+      _error = 'Gagal memuatkan data KYC ($env): $e';
     }
     if (mounted) setState(() => _loading = false);
   }
@@ -61,7 +66,7 @@ class _KycVerificationViewState extends State<KycVerificationView> {
       final url = await _client.storage.from('kyc-documents').createSignedUrl(path, 120);
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     } catch (e) {
-      if (mounted) showGlassToast(context, 'Gagal membuka dokumen', isError: true);
+      if (mounted) showGlassToast(context, 'Gagal membuka dokumen: $e', isError: true);
     }
   }
 
@@ -161,9 +166,26 @@ class _KycVerificationViewState extends State<KycVerificationView> {
             if (_loading)
               const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
             else if (_error != null)
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+              Container(
+                margin: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.redAccent.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      onPressed: _load,
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: const Text('Cuba Semula'),
+                    ),
+                  ],
+                ),
               )
             else if (filtered.isEmpty)
               const Padding(

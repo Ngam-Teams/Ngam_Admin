@@ -6,6 +6,7 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/services/admin_env_service.dart';
 import '../../../widgets/glass_toast.dart';
 
 class SupportTicketsView extends StatefulWidget {
@@ -17,7 +18,7 @@ class SupportTicketsView extends StatefulWidget {
 }
 
 class _SupportTicketsViewState extends State<SupportTicketsView> {
-  final SupabaseClient _client = Supabase.instance.client;
+  SupabaseClient get _client => AdminEnvService.instance.client;
   final TextEditingController _searchCtrl = TextEditingController();
   final TextEditingController _emailCtrl = TextEditingController();
   final TextEditingController _passwordCtrl = TextEditingController();

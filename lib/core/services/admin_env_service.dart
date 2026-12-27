@@ -1,0 +1,311 @@
+// =============================================================================
+// AdminEnvService
+// Dual-database environment switcher (Production <-> Staging) for Ngam Admin.
+//
+// Features:
+//  - Connects cleanly to either Production or Staging Supabase project.
+//  - Isolated persisted auth sessions per Supabase project ref (switching
+//    back and forth keeps both sessions intact without forced re-login).
+//  - Supports credentials injected via `.env` (CI/CD secrets) as well as
+//    runtime Staging credential overrides stored locally via SharedPreferences.
+//  - Exposes `envNotifier` and `clientVersion` so the widget tree and GoRouter
+//    remount cleanly with zero stale SupabaseClient references.
+// =============================================================================
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+enum AdminEnv {
+  production,
+  staging,
+}
+
+extension AdminEnvX on AdminEnv {
+  String get id => this == AdminEnv.staging ? 'staging' : 'production';
+
+  String get label => this == AdminEnv.staging ? 'Staging' : 'Production';
+
+  String get shortTag => this == AdminEnv.staging ? 'STAGING' : 'PROD';
+
+  bool get isStaging => this == AdminEnv.staging;
+}
+
+class AdminEnvConfig {
+  final AdminEnv env;
+  final String url;
+  final String anonKey;
+  final bool isFromOverride;
+
+  const AdminEnvConfig({
+    required this.env,
+    required this.url,
+    required this.anonKey,
+    this.isFromOverride = false,
+  });
+
+  bool get isConfigured {
+    final u = url.trim();
+    final k = anonKey.trim();
+    if (u.isEmpty || k.isEmpty) return false;
+    final parsed = Uri.tryParse(u);
+    return parsed != null &&
+        (parsed.scheme == 'https' || parsed.scheme == 'http') &&
+        parsed.host.isNotEmpty;
+  }
+
+  String get projectRef {
+    final parsed = Uri.tryParse(url.trim());
+    if (parsed == null || parsed.host.isEmpty) return '—';
+    return parsed.host.split('.').first;
+  }
+
+  String get host => Uri.tryParse(url.trim())?.host ?? '—';
+}
+
+class AdminEnvSwitchResult {
+  final bool success;
+  final bool needsStagingConfig;
+  final bool isAuthenticated;
+  final String? errorMessage;
+
+  const AdminEnvSwitchResult({
+    required this.success,
+    this.needsStagingConfig = false,
+    this.isAuthenticated = false,
+    this.errorMessage,
+  });
+}
+
+class AdminEnvService {
+  AdminEnvService._();
+
+  static final AdminEnvService instance = AdminEnvService._();
+
+  static const String _prefActiveEnv = 'ngam_admin_active_env_v1';
+  static const String _prefStagingUrl = 'ngam_admin_staging_url_v1';
+  static const String _prefStagingKey = 'ngam_admin_staging_anon_key_v1';
+
+  static const String _defaultProdUrl = 'https://rsueaoglsdxhzpupjljd.supabase.co';
+  static const String _defaultProdKey =
+      'sb_publishable_qP4whY5B6wxIasWOVGoPCw_vrhOXj_J';
+
+  final ValueNotifier<AdminEnv> envNotifier =
+      ValueNotifier<AdminEnv>(AdminEnv.production);
+  final ValueNotifier<int> clientVersion = ValueNotifier<int>(0);
+
+  bool _initialized = false;
+  bool _isSwitching = false;
+  String _stagingOverrideUrl = '';
+  String _stagingOverrideKey = '';
+
+  AdminEnv get currentEnv => envNotifier.value;
+  bool get isStaging => currentEnv == AdminEnv.staging;
+  bool get isSwitching => _isSwitching;
+
+  /// Always returns the currently active [SupabaseClient].
+  SupabaseClient get client => Supabase.instance.client;
+
+  AdminEnvConfig get productionConfig {
+    final envUrl = (dotenv.env['PROD_SUPABASE_URL'] ??
+            dotenv.env['SUPABASE_URL'] ??
+            '')
+        .trim();
+    final envKey = (dotenv.env['PROD_SUPABASE_ANON_KEY'] ??
+            dotenv.env['SUPABASE_ANON_KEY'] ??
+            '')
+        .trim();
+    return AdminEnvConfig(
+      env: AdminEnv.production,
+      url: envUrl.isNotEmpty ? envUrl : _defaultProdUrl,
+      anonKey: envKey.isNotEmpty ? envKey : _defaultProdKey,
+    );
+  }
+
+  AdminEnvConfig get stagingConfig {
+    if (_stagingOverrideUrl.trim().isNotEmpty &&
+        _stagingOverrideKey.trim().isNotEmpty) {
+      return AdminEnvConfig(
+        env: AdminEnv.staging,
+        url: _stagingOverrideUrl.trim(),
+        anonKey: _stagingOverrideKey.trim(),
+        isFromOverride: true,
+      );
+    }
+    final envUrl = (dotenv.env['STAGING_SUPABASE_URL'] ?? '').trim();
+    final envKey = (dotenv.env['STAGING_SUPABASE_ANON_KEY'] ?? '').trim();
+    return AdminEnvConfig(
+      env: AdminEnv.staging,
+      url: envUrl,
+      anonKey: envKey,
+      isFromOverride: false,
+    );
+  }
+
+  AdminEnvConfig get activeConfig =>
+      currentEnv == AdminEnv.staging ? stagingConfig : productionConfig;
+
+  bool get hasStagingConfigured => stagingConfig.isConfigured;
+
+  AdminEnvConfig configFor(AdminEnv env) =>
+      env == AdminEnv.staging ? stagingConfig : productionConfig;
+
+  /// Bootstraps `.env`, saved environment preference, and initializes Supabase.
+  Future<void> initialize() async {
+    if (_initialized) return;
+
+    try {
+      await dotenv.load(fileName: '.env');
+    } catch (_) {}
+
+    AdminEnv initialEnv = AdminEnv.production;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _stagingOverrideUrl = (prefs.getString(_prefStagingUrl) ?? '').trim();
+      _stagingOverrideKey = (prefs.getString(_prefStagingKey) ?? '').trim();
+
+      final savedEnv = prefs.getString(_prefActiveEnv);
+      if (savedEnv == AdminEnv.staging.id && stagingConfig.isConfigured) {
+        initialEnv = AdminEnv.staging;
+      } else if (savedEnv == AdminEnv.production.id) {
+        initialEnv = AdminEnv.production;
+      } else if (kIsWeb &&
+          Uri.base.host.toLowerCase().contains('staging') &&
+          stagingConfig.isConfigured) {
+        initialEnv = AdminEnv.staging;
+      }
+    } catch (e) {
+      debugPrint('[AdminEnvService] SharedPreferences load error: $e');
+    }
+
+    final cfg = configFor(initialEnv);
+    final effectiveCfg = cfg.isConfigured ? cfg : productionConfig;
+    envNotifier.value = effectiveCfg.env;
+
+    await _initSupabaseFor(effectiveCfg);
+    _initialized = true;
+    clientVersion.value = clientVersion.value + 1;
+  }
+
+  /// Saves custom Staging credentials locally (useful when CI `.env` does not
+  /// bundle `STAGING_SUPABASE_URL` / `STAGING_SUPABASE_ANON_KEY`).
+  Future<void> saveStagingCredentials({
+    required String url,
+    required String anonKey,
+  }) async {
+    final cleanUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
+    final cleanKey = anonKey.trim();
+    final prefs = await SharedPreferences.getInstance();
+    if (cleanUrl.isEmpty || cleanKey.isEmpty) {
+      await prefs.remove(_prefStagingUrl);
+      await prefs.remove(_prefStagingKey);
+      _stagingOverrideUrl = '';
+      _stagingOverrideKey = '';
+    } else {
+      await prefs.setString(_prefStagingUrl, cleanUrl);
+      await prefs.setString(_prefStagingKey, cleanKey);
+      _stagingOverrideUrl = cleanUrl;
+      _stagingOverrideKey = cleanKey;
+    }
+  }
+
+  /// Clears locally overridden Staging credentials (falls back to `.env` if any).
+  Future<void> clearStagingOverride() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_prefStagingUrl);
+    await prefs.remove(_prefStagingKey);
+    _stagingOverrideUrl = '';
+    _stagingOverrideKey = '';
+  }
+
+  /// Switches the live Supabase client cleanly between Production and Staging.
+  /// Preserves separate auth sessions per Supabase project ref.
+  Future<AdminEnvSwitchResult> switchEnvironment(
+    AdminEnv target, {
+    bool forceReinit = false,
+  }) async {
+    if (_isSwitching) {
+      return const AdminEnvSwitchResult(
+        success: false,
+        errorMessage: 'Pertukaran pangkalan data sedang diproses.',
+      );
+    }
+
+    final targetCfg = configFor(target);
+    if (!targetCfg.isConfigured) {
+      return AdminEnvSwitchResult(
+        success: false,
+        needsStagingConfig: target == AdminEnv.staging,
+        errorMessage:
+            'Kredensial Supabase ${target.label} belum dikonfigurasi.',
+      );
+    }
+
+    if (!forceReinit && currentEnv == target) {
+      return AdminEnvSwitchResult(
+        success: true,
+        isAuthenticated: _safeCurrentUser() != null,
+      );
+    }
+
+    _isSwitching = true;
+    try {
+      try {
+        await Supabase.instance.dispose();
+      } catch (e) {
+        debugPrint('[AdminEnvService] Supabase dispose warning: $e');
+      }
+
+      await _initSupabaseFor(targetCfg);
+
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_prefActiveEnv, target.id);
+      } catch (_) {}
+
+      envNotifier.value = target;
+      clientVersion.value = clientVersion.value + 1;
+
+      return AdminEnvSwitchResult(
+        success: true,
+        isAuthenticated: _safeCurrentUser() != null,
+      );
+    } catch (e) {
+      debugPrint('[AdminEnvService] switchEnvironment failed: $e');
+      // Attempt safe recovery back to Production so the app never stays broken.
+      try {
+        await _initSupabaseFor(productionConfig);
+        envNotifier.value = AdminEnv.production;
+        clientVersion.value = clientVersion.value + 1;
+      } catch (_) {}
+      return AdminEnvSwitchResult(
+        success: false,
+        errorMessage: 'Gagal menukar pangkalan data: $e',
+      );
+    } finally {
+      _isSwitching = false;
+    }
+  }
+
+  Future<void> _initSupabaseFor(AdminEnvConfig cfg) async {
+    final persistKey = 'sb-${cfg.projectRef}-admin-auth-token';
+    await Supabase.initialize(
+      url: cfg.url,
+      publishableKey: cfg.anonKey,
+      authOptions: FlutterAuthClientOptions(
+        localStorage: SharedPreferencesLocalStorage(
+          persistSessionKey: persistKey,
+        ),
+      ),
+    );
+  }
+
+  User? _safeCurrentUser() {
+    try {
+      return Supabase.instance.client.auth.currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
+}

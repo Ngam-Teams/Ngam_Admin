@@ -1,6 +1,6 @@
 {
-  "version": "0.1.54",
-  "build_number": 37,
-  "released_at": "2026-12-27T14:07:49Z",
-  "changelog": "Integrasi dwi-pangkalan data (Production & Staging): penukar persekitaran terus pada skrin Log Masuk, bar atas Dashboard & Tetapan dengan sesi log masuk berasingan, sepanduk amaran Staging, konfigurasi kredensial Staging dalam aplikasi & CI/CD, serta migrasi SQL kesetaraan akses penuh Super Admin (termasuk eKYC, dokumen KYC, bisnes, bil & DevOps)."
+  "version": "0.1.55",
+  "build_number": 38,
+  "released_at": "2026-12-27T14:53:07Z",
+  "changelog": "Buang tab switcher daripada skrin Log Masuk supaya kekal bersih (penukaran Production ↔ Staging hanya dalam Dashboard & Tetapan) serta tetapkan terus URL & Publishable Key pangkalan data Staging tanpa perlu konfigurasi manual."
 }

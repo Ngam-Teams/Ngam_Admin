@@ -425,61 +425,15 @@ Future<void> showEnvSwitcherSheet(BuildContext context) async {
                   const SizedBox(height: 10),
                   _EnvOptionTile(
                     title: 'Staging',
-                    subtitle: stagingCfg.isConfigured
-                        ? 'Ujian DB • ${stagingCfg.host}${stagingCfg.isFromOverride ? ' (Tersimpan)' : ''}'
-                        : 'Belum dikonfigurasi — klik untuk masukkan URL & Key Staging',
+                    subtitle: 'Ujian DB • ${stagingCfg.host}',
                     badge: 'STAGING',
                     accent: AdminEnvColors.stagingAccent,
                     selected: activeEnv == AdminEnv.staging,
                     configured: stagingCfg.isConfigured,
                     onTap: () async {
                       Navigator.of(sheetCtx).pop();
-                      if (!stagingCfg.isConfigured) {
-                        final saved = await showStagingConfigDialog(context);
-                        if (saved == true && context.mounted) {
-                          await _performSwitch(context, AdminEnv.staging);
-                        }
-                      } else {
-                        await _performSwitch(context, AdminEnv.staging);
-                      }
+                      await _performSwitch(context, AdminEnv.staging);
                     },
-                  ),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        Navigator.of(sheetCtx).pop();
-                        final saved = await showStagingConfigDialog(context);
-                        if (saved == true &&
-                            context.mounted &&
-                            AdminEnvService.instance.isStaging) {
-                          await _performSwitch(
-                            context,
-                            AdminEnv.staging,
-                            forceReinit: true,
-                          );
-                        }
-                      },
-                      icon: const HugeIcon(
-                        icon: HugeIcons.strokeRoundedDatabaseSetting,
-                        color: Colors.white70,
-                        size: 16,
-                      ),
-                      label: const Text(
-                        'Konfigurasi / Kemas Kini Kredensial Staging',
-                        style: TextStyle(color: Colors.white70, fontSize: 12.5),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        side: BorderSide(
-                          color: Colors.white.withValues(alpha: 0.14),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
                   ),
                 ],
               ),

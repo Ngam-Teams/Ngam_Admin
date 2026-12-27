@@ -1,6 +1,6 @@
 {
-  "version": "0.1.56",
-  "build_number": 39,
-  "released_at": "2026-12-27T15:15:26Z",
-  "changelog": "Selaraskan tipografi Ngam Admin menggunakan Google Fonts (Outfit untuk tajuk & Inter untuk teks biasa) supaya sepadan 1:1 dengan Ngam Business."
+  "version": "0.1.57",
+  "build_number": 40,
+  "released_at": "2026-12-27T16:18:20Z",
+  "changelog": "Log masuk sekali sahaja (E-mel & Kata Laluan) kini secara automatik mengesahkan sesi Production & Staging serentak di latar belakang supaya penukaran pangkalan data dalam dashboard terus berfungsi tanpa perlu log masuk kali kedua."
 }

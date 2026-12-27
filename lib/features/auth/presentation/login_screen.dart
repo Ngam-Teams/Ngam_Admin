@@ -149,9 +149,19 @@ class _LoginScreenState extends State<LoginScreen>
       _error = null;
     });
     try {
+      final email = _emailCtrl.text.trim();
+      final password = _passwordCtrl.text;
       await _client.auth.signInWithPassword(
-        email: _emailCtrl.text.trim(),
-        password: _passwordCtrl.text,
+        email: email,
+        password: password,
+      );
+      // Silently pre-authenticate the other DB (Staging <-> Production) so
+      // toggling inside the dashboard works immediately without a 2nd login.
+      unawaited(
+        AdminEnvService.instance.preAuthenticateOtherEnvWithPassword(
+          email: email,
+          password: password,
+        ),
       );
       await _verifySuperAdminAndNavigate();
     } on AuthException catch (e) {

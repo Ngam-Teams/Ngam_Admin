@@ -1,6 +1,6 @@
 {
-  "version": "0.1.52",
-  "build_number": 35,
-  "released_at": "2026-12-26T17:11:28Z",
-  "changelog": "Tutup & kunci sepenuhnya Edge Function legasi billplz-manager (410 Gone), gantikan paparan bil kepada CHIP Asia Gateway dengan metrik invois sebenar, dan buang butang jana invois/kedai palsu sebelum pelancaran."
+  "version": "0.1.53",
+  "build_number": 36,
+  "released_at": "2026-12-27T02:48:43Z",
+  "changelog": "Pengukuhan keselamatan penuh (Gelombang 2): penguatkuasaan RoleVerificationService super_admin pada log masuk (emel & Google OAuth) dan router (/unauthorized + signOut automatik), pengesahan skema URL bil, pengukuhan Edge Functions (r2-presign, admin-business-manager, admin-tenant-manager, billplz-manager) & header keselamatan web HSTS/Permissions-Policy."
 }

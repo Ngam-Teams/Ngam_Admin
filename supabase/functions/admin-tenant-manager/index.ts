@@ -1,126 +1,187 @@
 // =============================================================================
 // Edge Function: admin-tenant-manager
-// Purpose:  Handles all high-privilege tenant operations on behalf of the
-//           Ngam Admin Super Admin portal.
-//           The service_role key never leaves this serverless environment.
-// Deploy:   supabase functions deploy admin-tenant-manager
+// Purpose:  Handles high-privilege tenant operations for Ngam Admin Super Admin.
 // =============================================================================
 
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.6";
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+const ALLOWED_ORIGINS = new Set([
+  "https://admin.ngam.dev",
+  "https://staging-admin.ngam.dev",
+]);
+
+function isAllowedAdminOrigin(origin: string): boolean {
+  if (!origin) return false;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  return /^https:\/\/([a-z0-9-]+\.)?ngam-admin\.pages\.dev$/i.test(origin);
 }
 
-serve(async (req) => {
-  // Handle CORS pre-flight
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin") ?? "";
+  const allowOrigin = isAllowedAdminOrigin(origin) ? origin : "https://admin.ngam.dev";
+  return {
+    "Access-Control-Allow-Origin": allowOrigin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ALLOWED_TIERS = new Set(["free", "starter", "basic", "growth", "pro", "business", "enterprise"]);
+
+serve(async (req: Request) => {
+  const corsHeaders = buildCorsHeaders(req);
+  const json = (body: Record<string, unknown>, status = 200): Response =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  if (req.method !== "POST") {
+    return json({ error: "Method not allowed" }, 405);
+  }
+
+  const authHeader = req.headers.get("Authorization") ?? "";
+  if (!/^Bearer\s+/i.test(authHeader)) {
+    return json({ error: "Missing or invalid Authorization header" }, 401);
   }
 
   try {
-    // -------------------------------------------------------------------------
-    // 1. Build a caller-scoped client (respects RLS, honours the user's JWT)
-    // -------------------------------------------------------------------------
-    const authHeader = req.headers.get('Authorization')!
-    const supabase = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      { global: { headers: { Authorization: authHeader } } }
-    )
+    const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+    const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
-    // -------------------------------------------------------------------------
-    // 2. Verify the caller's JWT has the super_admin role
-    // -------------------------------------------------------------------------
-    const { data: { user }, error: userError } = await supabase.auth.getUser()
+    if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceKey) {
+      return json({ error: "Service unavailable" }, 500);
+    }
+
+    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
     if (userError || !user) {
-      return new Response(
-        JSON.stringify({ error: 'Invalid or missing authentication token' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+      return json({ error: "Invalid or missing authentication token" }, 401);
     }
 
-    const { data: roleData, error: roleError } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', user.id)
-      .single()
+    const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
 
-    if (roleError || roleData?.role !== 'super_admin') {
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized Access – super_admin role required' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    const { data: roleData, error: roleError } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", user.id)
+      .eq("role", "super_admin")
+      .maybeSingle();
+
+    if (roleError || roleData?.role !== "super_admin") {
+      return json({ error: "Forbidden: super_admin role required" }, 403);
     }
 
-    // -------------------------------------------------------------------------
-    // 3. Execute privileged action using the service_role key (bypasses RLS)
-    // -------------------------------------------------------------------------
-    const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-    )
+    const body = (await req.json()) as Record<string, unknown>;
+    const action = String(body?.action ?? "").trim();
+    const businessId = String(body?.businessId ?? "").trim();
+    const tier = String(body?.tier ?? "").trim().toLowerCase();
 
-    const { action, businessId, tier } = await req.json()
+    if (!businessId || !UUID_REGEX.test(businessId)) {
+      return json({ error: "Valid businessId is required" }, 400);
+    }
 
-    // --- Action: suspend_business -----------------------------------------------
-    if (action === 'suspend_business') {
+    const clientIp =
+      req.headers.get("cf-connecting-ip") ||
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      null;
+
+    const recordAudit = async (
+      auditAction: string,
+      description: string,
+      metadata: Record<string, unknown>,
+      severity = "warning",
+    ) => {
+      try {
+        await supabaseAdmin.from("audit_logs").insert({
+          business_id: businessId,
+          actor_user_id: user.id,
+          actor_email: user.email ?? null,
+          actor_role: "super_admin",
+          action: auditAction,
+          severity,
+          target_type: "business",
+          target_id: businessId,
+          description,
+          metadata,
+          ip_address: clientIp,
+        });
+      } catch (auditErr) {
+        console.warn("[admin-tenant-manager] Audit log insert warning:", auditErr);
+      }
+    };
+
+    if (action === "suspend_business") {
       const { error } = await supabaseAdmin
-        .from('businesses')
-        .update({ status: 'suspended' })
-        .eq('id', businessId)
+        .from("businesses")
+        .update({ status: "suspended" })
+        .eq("id", businessId);
+      if (error) throw error;
 
-      if (error) throw error
-
-      return new Response(
-        JSON.stringify({ success: true, message: `Business ${businessId} suspended` }),
-        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+      await recordAudit(
+        "admin_suspend_business",
+        `Super Admin suspended business ${businessId}`,
+        { action, businessId },
+        "critical",
+      );
+      return json({ success: true, message: `Business ${businessId} suspended` }, 200);
     }
 
-    // --- Action: upgrade_business -----------------------------------------------
-    if (action === 'upgrade_business') {
+    if (action === "upgrade_business") {
+      if (!tier || !ALLOWED_TIERS.has(tier)) {
+        return json({ error: "Invalid subscription tier" }, 400);
+      }
       const { error } = await supabaseAdmin
-        .from('businesses')
+        .from("businesses")
         .update({ business_subscription_tier: tier })
-        .eq('id', businessId)
+        .eq("id", businessId);
+      if (error) throw error;
 
-      if (error) throw error
-
-      return new Response(
-        JSON.stringify({ success: true, message: `Business ${businessId} upgraded to ${tier}` }),
-        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+      await recordAudit(
+        "admin_upgrade_business",
+        `Super Admin updated business ${businessId} tier to ${tier}`,
+        { action, businessId, tier },
+        "info",
+      );
+      return json({ success: true, message: `Business ${businessId} upgraded to ${tier}` }, 200);
     }
 
-    // --- Action: get_business_session -------------------------------------------
-    // Returns the business row so the Flutter app can locally inherit the business session
-    if (action === 'get_business_session') {
+    if (action === "get_business_session") {
       const { data, error } = await supabaseAdmin
-        .from('businesses')
-        .select('*')
-        .eq('id', businessId)
-        .single()
+        .from("businesses")
+        .select("*")
+        .eq("id", businessId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        return json({ error: "Business not found" }, 404);
+      }
 
-      if (error) throw error
-
-      return new Response(
-        JSON.stringify({ success: true, business: data }),
-        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+      await recordAudit(
+        "admin_get_business_session",
+        `Super Admin inspected business session ${businessId}`,
+        { action, businessId },
+        "info",
+      );
+      return json({ success: true, business: data }, 200);
     }
 
-    return new Response(
-      JSON.stringify({ error: 'Invalid action' }),
-      { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
-
+    return json({ error: "Invalid action" }, 400);
   } catch (err) {
-    return new Response(
-      JSON.stringify({ error: (err as Error).message }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    console.error("[admin-tenant-manager] Internal error:", err);
+    return json({ error: "Internal server error" }, 500);
   }
-})
+});

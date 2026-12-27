@@ -331,8 +331,10 @@ class BillingView extends StatelessWidget {
                 InkWell(
                   borderRadius: BorderRadius.circular(10),
                   onTap: () async {
-                    final uri = Uri.parse('https://portal.chip-in.asia');
-                    if (await canLaunchUrl(uri)) {
+                    final uri = Uri.tryParse('https://portal.chip-in.asia');
+                    final isSafeScheme =
+                        uri != null && (uri.scheme == 'https' || uri.scheme == 'http');
+                    if (isSafeScheme && await canLaunchUrl(uri)) {
                       await launchUrl(uri, mode: LaunchMode.externalApplication);
                     } else if (context.mounted) {
                       showGlassToast(context, 'Unable to open CHIP Asia Portal', isError: true);

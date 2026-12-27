@@ -6,6 +6,7 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../core/services/admin_env_service.dart';
 import '../../../core/services/r2_storage_service.dart';
 import '../../../core/utils/mp3_metadata_parser.dart';
 
@@ -24,7 +25,7 @@ class FeedMusicLibraryView extends StatefulWidget {
 class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
   static const Color _accent = Color(0xFFED0058);
 
-  final _db = Supabase.instance.client;
+  SupabaseClient get _db => AdminEnvService.instance.client;
   final _searchCtrl = TextEditingController();
 
   bool _loading = true;

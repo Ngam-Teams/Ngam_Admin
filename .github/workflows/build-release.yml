@@ -70,9 +70,27 @@ jobs:
         run: |
           if [ -n "${{ secrets.ENV_FILE }}" ]; then
             echo "${{ secrets.ENV_FILE }}" > .env
-          elif [ ! -f .env ]; then
-            echo "SUPABASE_URL=https://rsueaoglsdxhzpupjljd.supabase.co" > .env
-            echo "SUPABASE_ANON_KEY=sb_publishable_qP4whY5B6wxIasWOVGoPCw_vrhOXj_J" >> .env
+          else
+            PROD_URL="${{ secrets.SUPABASE_URL }}"
+            PROD_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
+            if [ -z "$PROD_URL" ]; then
+              PROD_URL="https://rsueaoglsdxhzpupjljd.supabase.co"
+            fi
+            if [ -z "$PROD_KEY" ]; then
+              PROD_KEY="sb_publishable_qP4whY5B6wxIasWOVGoPCw_vrhOXj_J"
+            fi
+            {
+              echo "SUPABASE_URL=${PROD_URL}"
+              echo "SUPABASE_ANON_KEY=${PROD_KEY}"
+              echo "PROD_SUPABASE_URL=${PROD_URL}"
+              echo "PROD_SUPABASE_ANON_KEY=${PROD_KEY}"
+              if [ -n "${{ secrets.STAGING_SUPABASE_URL }}" ]; then
+                echo "STAGING_SUPABASE_URL=${{ secrets.STAGING_SUPABASE_URL }}"
+              fi
+              if [ -n "${{ secrets.STAGING_SUPABASE_ANON_KEY }}" ]; then
+                echo "STAGING_SUPABASE_ANON_KEY=${{ secrets.STAGING_SUPABASE_ANON_KEY }}"
+              fi
+            } > .env
           fi
         shell: bash
 

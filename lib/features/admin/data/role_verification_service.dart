@@ -6,11 +6,14 @@
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class RoleVerificationService {
-  final SupabaseClient _client;
+import '../../../core/services/admin_env_service.dart';
 
-  RoleVerificationService({SupabaseClient? client})
-      : _client = client ?? Supabase.instance.client;
+class RoleVerificationService {
+  final SupabaseClient? _overrideClient;
+
+  SupabaseClient get _client => _overrideClient ?? AdminEnvService.instance.client;
+
+  RoleVerificationService({SupabaseClient? client}) : _overrideClient = client;
 
   /// Returns `true` if the current user has the `super_admin` role.
   /// Throws a [RoleVerificationException] if the check fails or the user

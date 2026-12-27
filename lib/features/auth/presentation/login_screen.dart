@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/services/admin_env_service.dart';
 import '../../../core/services/app_update_service.dart';
 import '../../../core/utils/pwa_theme_bridge.dart';
+import '../../../widgets/env_switcher_widget.dart';
 import '../../../widgets/ngam_aurora_auth_shell.dart';
 import '../../admin/data/role_verification_service.dart';
 
@@ -36,6 +39,8 @@ class _LoginScreenState extends State<LoginScreen>
   late AnimationController _fadeCtrl;
   late Animation<double> _fadeAnim;
 
+  SupabaseClient get _client => AdminEnvService.instance.client;
+
   @override
   void initState() {
     super.initState();
@@ -48,8 +53,13 @@ class _LoginScreenState extends State<LoginScreen>
     )..forward();
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOutCubic);
 
+    _bindAuthListener();
+  }
+
+  void _bindAuthListener() {
+    _authSub?.cancel();
     // Handle Google OAuth redirect return cleanly with strict super_admin check
-    _authSub = Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+    _authSub = _client.auth.onAuthStateChange.listen((data) {
       if (data.event == AuthChangeEvent.signedIn && !_loading) {
         _verifySuperAdminAndNavigate();
       }
@@ -77,14 +87,16 @@ class _LoginScreenState extends State<LoginScreen>
 
     if (!ok) {
       try {
-        await Supabase.instance.client.auth.signOut();
+        await _client.auth.signOut();
       } catch (_) {}
+      resetSuperAdminGuardCache();
       if (mounted) {
+        final envLabel = AdminEnvService.instance.currentEnv.label;
         setState(() {
           _loading = false;
           _error = _t(
-            'Akses ditolak: Akaun ini bukan Super Admin.',
-            'Access denied: This account does not have Super Admin privileges.',
+            'Akses ditolak: Akaun ini bukan Super Admin di $envLabel.',
+            'Access denied: This account does not have Super Admin privileges on $envLabel.',
           );
         });
         context.go('/unauthorized');
@@ -103,11 +115,11 @@ class _LoginScreenState extends State<LoginScreen>
       _error = null;
     });
     try {
-      await Supabase.instance.client.auth.signInWithOAuth(
+      await _client.auth.signInWithOAuth(
         OAuthProvider.google,
         redirectTo: kIsWeb ? Uri.base.origin : null,
       );
-      if (mounted && Supabase.instance.client.auth.currentUser != null) {
+      if (mounted && _client.auth.currentUser != null) {
         await _verifySuperAdminAndNavigate();
       }
     } on AuthException catch (e) {
@@ -137,7 +149,7 @@ class _LoginScreenState extends State<LoginScreen>
       _error = null;
     });
     try {
-      await Supabase.instance.client.auth.signInWithPassword(
+      await _client.auth.signInWithPassword(
         email: _emailCtrl.text.trim(),
         password: _passwordCtrl.text,
       );
@@ -247,7 +259,19 @@ class _LoginScreenState extends State<LoginScreen>
               height: 1.35,
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+          EnvSegmentedToggle(
+            isDark: _isDark,
+            onSwitched: () {
+              if (!mounted) return;
+              _bindAuthListener();
+              setState(() => _error = null);
+              if (_client.auth.currentUser != null) {
+                _verifySuperAdminAndNavigate();
+              }
+            },
+          ),
+          const SizedBox(height: 14),
 
           if (_error != null) ...[
             Container(

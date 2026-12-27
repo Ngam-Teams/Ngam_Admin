@@ -1,4 +1,3 @@
-import 'package:supabase_flutter/supabase_flutter.dart';
 // =============================================================================
 // AppRouter
 // GoRouter configuration with super_admin guard (§5.1).
@@ -9,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 
+import '../services/admin_env_service.dart';
 import '../../features/admin/presentation/dashboard.dart';
 import '../../features/admin/presentation/business_profile_page.dart';
 import '../../features/admin/presentation/kyc_verification_view.dart';
@@ -21,8 +21,14 @@ import '../../features/admin/data/role_verification_service.dart';
 import '../../features/admin/models/business_summary_model.dart';
 import '../../features/auth/presentation/login_screen.dart';
 
-// Cached verified super_admin user ID to avoid redundant DB queries on sub-route hops
-String? _verifiedSuperAdminUid;
+// Cached verified super_admin key (`<env>:<uid>`) to avoid redundant DB queries
+// on sub-route hops while always re-verifying when switching Production <-> Staging.
+String? _verifiedSuperAdminKey;
+
+/// Clears the cached super_admin verification state (call on env switch / sign-out).
+void resetSuperAdminGuardCache() {
+  _verifiedSuperAdminKey = null;
+}
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
@@ -31,6 +37,7 @@ class _UnauthorizedScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final env = AdminEnvService.instance.currentEnv;
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A14),
       body: Center(
@@ -49,7 +56,7 @@ class _UnauthorizedScreen extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'You do not have super_admin access.',
+              'You do not have super_admin access on ${env.label}.',
               style: TextStyle(color: Colors.white.withValues(alpha: 0.5)),
             ),
             const SizedBox(height: 24),
@@ -70,22 +77,24 @@ class _UnauthorizedScreen extends StatelessWidget {
 
 final appRouter = GoRouter(
   initialLocation: '/login',
+  refreshListenable: AdminEnvService.instance.clientVersion,
   redirect: (context, state) async {
-    final client = Supabase.instance.client;
+    final client = AdminEnvService.instance.client;
     final user = client.auth.currentUser;
     final loc = state.matchedLocation;
     final isLogin = loc == '/login';
     final isUnauthorized = loc == '/unauthorized';
 
     if (user == null) {
-      _verifiedSuperAdminUid = null;
+      _verifiedSuperAdminKey = null;
       if (!isLogin && !isUnauthorized) return '/login';
       return null;
     }
 
     if (isUnauthorized) return null;
 
-    if (_verifiedSuperAdminUid != user.id) {
+    final envUidKey = '${AdminEnvService.instance.currentEnv.id}:${user.id}';
+    if (_verifiedSuperAdminKey != envUidKey) {
       bool isAdmin = false;
       try {
         isAdmin = await RoleVerificationService(client: client).isSuperAdmin();
@@ -94,13 +103,13 @@ final appRouter = GoRouter(
       }
 
       if (!isAdmin) {
-        _verifiedSuperAdminUid = null;
+        _verifiedSuperAdminKey = null;
         try {
           await client.auth.signOut();
         } catch (_) {}
         return '/unauthorized';
       }
-      _verifiedSuperAdminUid = user.id;
+      _verifiedSuperAdminKey = envUidKey;
     }
 
     if (isLogin) return '/admin';

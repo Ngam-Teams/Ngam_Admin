@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'widgets/stat_card.dart';
+import '../../../core/services/admin_env_service.dart';
 import '../../../widgets/glass_toast.dart';
 
 class BillingView extends StatelessWidget {
@@ -11,7 +11,7 @@ class BillingView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<Map<String, dynamic>>>(
-      stream: Supabase.instance.client
+      stream: AdminEnvService.instance.client
           .from('billing_invoices')
           .stream(primaryKey: ['id'])
           .order('billing_month', ascending: false),
@@ -374,7 +374,7 @@ class BillingView extends StatelessWidget {
     bool waive = false,
   }) async {
     try {
-      await Supabase.instance.client
+      await AdminEnvService.instance.client
           .from('billing_invoices')
           .update({
             'status': newStatus,

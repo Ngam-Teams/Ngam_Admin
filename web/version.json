@@ -1,6 +1,6 @@
 {
-  "version": "0.1.55",
-  "build_number": 38,
-  "released_at": "2026-12-27T14:53:07Z",
-  "changelog": "Buang tab switcher daripada skrin Log Masuk supaya kekal bersih (penukaran Production ↔ Staging hanya dalam Dashboard & Tetapan) serta tetapkan terus URL & Publishable Key pangkalan data Staging tanpa perlu konfigurasi manual."
+  "version": "0.1.56",
+  "build_number": 39,
+  "released_at": "2026-12-27T15:15:26Z",
+  "changelog": "Selaraskan tipografi Ngam Admin menggunakan Google Fonts (Outfit untuk tajuk & Inter untuk teks biasa) supaya sepadan 1:1 dengan Ngam Business."
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/router/app_router.dart';
@@ -237,8 +238,7 @@ class _LoginScreenState extends State<LoginScreen>
           Text(
             _t('Log Masuk Admin', 'Admin Sign In'),
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontFamily: 'Outfit',
+            style: GoogleFonts.outfit(
               color: palette.textPrimary,
               fontSize: 21,
               fontWeight: FontWeight.w800,
@@ -446,8 +446,7 @@ class _LoginScreenState extends State<LoginScreen>
                     )
                   : Text(
                       _t('Log Masuk ke Portal', 'Sign In to Portal'),
-                      style: const TextStyle(
-                        fontFamily: 'Outfit',
+                      style: GoogleFonts.outfit(
                         color: Colors.white,
                         fontSize: 14.5,
                         fontWeight: FontWeight.w700,
@@ -466,8 +465,7 @@ class _LoginScreenState extends State<LoginScreen>
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Text(
                   _t('atau', 'or'),
-                  style: TextStyle(
-                    fontFamily: 'Inter',
+                  style: GoogleFonts.inter(
                     color: palette.textMuted,
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
@@ -502,8 +500,7 @@ class _LoginScreenState extends State<LoginScreen>
                   const SizedBox(width: 10),
                   Text(
                     _t('Teruskan dengan Google', 'Continue with Google'),
-                    style: TextStyle(
-                      fontFamily: 'Inter',
+                    style: GoogleFonts.inter(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
                       color: palette.textPrimary,

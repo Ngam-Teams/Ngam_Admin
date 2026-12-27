@@ -90,6 +90,10 @@ class AdminEnvService {
   static const String _defaultProdUrl = 'https://rsueaoglsdxhzpupjljd.supabase.co';
   static const String _defaultProdKey =
       'sb_publishable_qP4whY5B6wxIasWOVGoPCw_vrhOXj_J';
+  static const String _defaultStagingUrl =
+      'https://wnqlojritbuvpyntwfhb.supabase.co';
+  static const String _defaultStagingKey =
+      'sb_publishable__MS6Ajb35eeonINojvAQaA_MB-9ATPb';
 
   final ValueNotifier<AdminEnv> envNotifier =
       ValueNotifier<AdminEnv>(AdminEnv.production);
@@ -137,8 +141,8 @@ class AdminEnvService {
     final envKey = (dotenv.env['STAGING_SUPABASE_ANON_KEY'] ?? '').trim();
     return AdminEnvConfig(
       env: AdminEnv.staging,
-      url: envUrl,
-      anonKey: envKey,
+      url: envUrl.isNotEmpty ? envUrl : _defaultStagingUrl,
+      anonKey: envKey.isNotEmpty ? envKey : _defaultStagingKey,
       isFromOverride: false,
     );
   }

@@ -137,8 +137,6 @@ class SettingsView extends StatelessWidget {
                     builder: (context, env, _) {
                       final cfg = AdminEnvService.instance.activeConfig;
                       final accent = AdminEnvColors.accentFor(env);
-                      final stagingReady =
-                          AdminEnvService.instance.hasStagingConfigured;
                       return _buildGlassSection(
                         Column(
                           children: [
@@ -178,36 +176,6 @@ class SettingsView extends StatelessWidget {
                                 ],
                               ),
                               onTap: () => showEnvSwitcherSheet(context),
-                            ),
-                            Divider(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              height: 1,
-                            ),
-                            _buildSettingsTile(
-                              HugeIcons.strokeRoundedDatabaseSetting,
-                              "Kredensial Staging",
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    stagingReady ? 'Dikonfigurasi' : 'Belum Tetap',
-                                    style: TextStyle(
-                                      color: stagingReady
-                                          ? const Color(0xFF10B981)
-                                          : const Color(0xFFFBBF24),
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Icon(
-                                    Icons.arrow_forward_ios,
-                                    size: 14,
-                                    color: Colors.white.withValues(alpha: 0.45),
-                                  ),
-                                ],
-                              ),
-                              onTap: () => showStagingConfigDialog(context),
                             ),
                           ],
                         ),

@@ -8,7 +8,6 @@ import '../../../core/router/app_router.dart';
 import '../../../core/services/admin_env_service.dart';
 import '../../../core/services/app_update_service.dart';
 import '../../../core/utils/pwa_theme_bridge.dart';
-import '../../../widgets/env_switcher_widget.dart';
 import '../../../widgets/ngam_aurora_auth_shell.dart';
 import '../../admin/data/role_verification_service.dart';
 
@@ -259,19 +258,70 @@ class _LoginScreenState extends State<LoginScreen>
               height: 1.35,
             ),
           ),
-          const SizedBox(height: 14),
-          EnvSegmentedToggle(
-            isDark: _isDark,
-            onSwitched: () {
-              if (!mounted) return;
-              _bindAuthListener();
-              setState(() => _error = null);
-              if (_client.auth.currentUser != null) {
-                _verifySuperAdminAndNavigate();
-              }
-            },
-          ),
-          const SizedBox(height: 14),
+          if (AdminEnvService.instance.isStaging) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const HugeIcon(
+                    icon: HugeIcons.strokeRoundedDatabase01,
+                    color: Color(0xFFF59E0B),
+                    size: 15,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _t(
+                        'Log masuk ke DB Staging',
+                        'Signing in to Staging DB',
+                      ),
+                      style: const TextStyle(
+                        color: Color(0xFFF59E0B),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      await AdminEnvService.instance.switchEnvironment(
+                        AdminEnv.production,
+                      );
+                      resetSuperAdminGuardCache();
+                      if (!mounted) return;
+                      _bindAuthListener();
+                      setState(() => _error = null);
+                      if (_client.auth.currentUser != null) {
+                        _verifySuperAdminAndNavigate();
+                      }
+                    },
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      _t('Production', 'Production'),
+                      style: const TextStyle(
+                        color: Color(0xFF10B981),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 18),
 
           if (_error != null) ...[
             Container(

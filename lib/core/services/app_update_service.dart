@@ -29,7 +29,7 @@ class AppReleaseInfo {
 }
 
 class AppUpdateService {
-  static const String fallbackVersion = '0.1.54';
+  static const String fallbackVersion = '0.1.55';
   static String? _cachedVersion;
   static bool _startupDialogShown = false;
 

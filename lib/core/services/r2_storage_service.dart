@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'admin_env_service.dart';
+
 // =============================================================================
 // R2StorageService — Muat naik ke Cloudflare R2 melalui PRESIGNED URL.
 // Kunci R2 hanya wujud dalam Supabase Edge Function `r2-presign` (secrets),
@@ -43,7 +45,7 @@ class R2StorageService {
         '$folder/${DateTime.now().millisecondsSinceEpoch}_${fileName.hashCode.abs()}.${_ext(fileName, mimeType)}';
 
     try {
-      final res = await Supabase.instance.client.functions.invoke(
+      final res = await AdminEnvService.instance.client.functions.invoke(
         'r2-presign',
         body: {'folder': folder, 'fileName': fileName, 'mimeType': mimeType},
       );
@@ -69,7 +71,7 @@ class R2StorageService {
     }
 
     // Fallback automatik ke Supabase Storage (chat_images -> business-assets)
-    final storage = Supabase.instance.client.storage;
+    final storage = AdminEnvService.instance.client.storage;
     for (final bucket in const ['chat_images', 'business-assets']) {
       try {
         await storage.from(bucket).uploadBinary(

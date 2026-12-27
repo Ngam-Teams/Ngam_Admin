@@ -29,7 +29,10 @@ import 'support_tickets_view.dart';
 import 'disputes_view.dart';
 import 'feed_moderation_view.dart';
 import 'widgets/bottom_nav.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/services/admin_env_service.dart';
 import '../../../core/services/app_update_service.dart';
+import '../../../widgets/env_switcher_widget.dart';
 
 class Dashboard extends StatefulWidget {
   const Dashboard({super.key});
@@ -113,7 +116,7 @@ class _DashboardState extends State<Dashboard> {
     bool isCompactHeight = false,
     double maxAvailableWidth = 1000,
   }) {
-    final user = Supabase.instance.client.auth.currentUser;
+    final user = AdminEnvService.instance.client.auth.currentUser;
     final String adminName = (user?.userMetadata?['full_name'] ??
             user?.email?.split('@').first ??
             'Super Admin')
@@ -477,7 +480,8 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
     if (confirm == true) {
-      await Supabase.instance.client.auth.signOut();
+      resetSuperAdminGuardCache();
+      await AdminEnvService.instance.client.auth.signOut();
       if (context.mounted) {
         context.go('/login');
       }
@@ -563,6 +567,9 @@ class _DashboardState extends State<Dashboard> {
           ),
 
           const SizedBox(height: 14),
+
+          // Staging safety banner (visible only when connected to Staging DB)
+          const StagingBannerStrip(),
 
           // Page body
           Expanded(child: _buildPageBody(isDesktop)),
@@ -1000,13 +1007,14 @@ class _DashboardState extends State<Dashboard> {
   }
 
   Widget _buildSuperAdminCommandCenter(bool isDesktop) {
+    final client = AdminEnvService.instance.client;
     return StreamBuilder<AuthState>(
-      stream: Supabase.instance.client.auth.onAuthStateChange,
+      stream: client.auth.onAuthStateChange,
       builder: (context, _) {
-        final isSignedIn = Supabase.instance.client.auth.currentUser != null;
+        final isSignedIn = client.auth.currentUser != null;
         return StreamBuilder<List<Map<String, dynamic>>>(
           stream: isSignedIn
-              ? Supabase.instance.client
+              ? client
                   .from('support_tickets')
                   .stream(primaryKey: ['id'])
                   .eq('status', 'open')
@@ -1472,13 +1480,16 @@ class _DashboardState extends State<Dashboard> {
   // ---------------------------------------------------------------------------
 
   Widget _buildTopBarActions() {
+    final client = AdminEnvService.instance.client;
     return StreamBuilder<AuthState>(
-      stream: Supabase.instance.client.auth.onAuthStateChange,
+      stream: client.auth.onAuthStateChange,
       builder: (context, _) {
-        final isSignedIn = Supabase.instance.client.auth.currentUser != null;
+        final isSignedIn = client.auth.currentUser != null;
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            const EnvSwitcherBadge(),
+            const SizedBox(width: 8),
             Tooltip(
               message: 'Tiket & Laporan Bug',
               child: Material(

@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:hugeicons/hugeicons.dart';
+import '../../../core/router/app_router.dart';
+import '../../../core/services/admin_env_service.dart';
+import '../../../widgets/env_switcher_widget.dart';
 import '../../../widgets/liquid_glass_compat.dart';
 import '../../../core/services/app_update_service.dart';
 
@@ -24,10 +27,11 @@ class SettingsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final client = AdminEnvService.instance.client;
     return StreamBuilder<AuthState>(
-      stream: Supabase.instance.client.auth.onAuthStateChange,
+      stream: client.auth.onAuthStateChange,
       builder: (context, _) {
-        final user = Supabase.instance.client.auth.currentUser;
+        final user = client.auth.currentUser;
         final isSignedIn = user != null;
 
         return SingleChildScrollView(
@@ -125,6 +129,92 @@ class SettingsView extends StatelessWidget {
                       ],
                     ),
                   ),
+
+                  // ─── Pangkalan Data & Persekitaran ───────────────────
+                  _buildSectionHeader("Pangkalan Data & Persekitaran"),
+                  ValueListenableBuilder<AdminEnv>(
+                    valueListenable: AdminEnvService.instance.envNotifier,
+                    builder: (context, env, _) {
+                      final cfg = AdminEnvService.instance.activeConfig;
+                      final accent = AdminEnvColors.accentFor(env);
+                      final stagingReady =
+                          AdminEnvService.instance.hasStagingConfigured;
+                      return _buildGlassSection(
+                        Column(
+                          children: [
+                            _buildSettingsTile(
+                              HugeIcons.strokeRoundedDatabase01,
+                              "Pangkalan Data Aktif",
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: accent.withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: accent.withValues(alpha: 0.45),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${env.shortTag} • ${cfg.projectRef}',
+                                      style: TextStyle(
+                                        color: accent,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.arrow_forward_ios,
+                                    size: 14,
+                                    color: Colors.white.withValues(alpha: 0.45),
+                                  ),
+                                ],
+                              ),
+                              onTap: () => showEnvSwitcherSheet(context),
+                            ),
+                            Divider(
+                              color: Colors.white.withValues(alpha: 0.08),
+                              height: 1,
+                            ),
+                            _buildSettingsTile(
+                              HugeIcons.strokeRoundedDatabaseSetting,
+                              "Kredensial Staging",
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    stagingReady ? 'Dikonfigurasi' : 'Belum Tetap',
+                                    style: TextStyle(
+                                      color: stagingReady
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFFFBBF24),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.arrow_forward_ios,
+                                    size: 14,
+                                    color: Colors.white.withValues(alpha: 0.45),
+                                  ),
+                                ],
+                              ),
+                              onTap: () => showStagingConfigDialog(context),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 22),
 
                   // ─── Akaun ───────────────────────────────────────────
                   _buildSectionHeader("Akaun"),
@@ -256,7 +346,8 @@ class SettingsView extends StatelessWidget {
                       'Log Keluar',
                       Colors.redAccent,
                       () async {
-                        await Supabase.instance.client.auth.signOut();
+                        resetSuperAdminGuardCache();
+                        await AdminEnvService.instance.client.auth.signOut();
                         if (context.mounted) {
                           context.go('/login');
                         }

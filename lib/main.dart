@@ -9,10 +9,9 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'core/router/app_router.dart';
+import 'core/services/admin_env_service.dart';
 import 'core/services/app_update_service.dart';
 import 'widgets/responsive_landscape_scale.dart';
 
@@ -38,19 +37,10 @@ class _NgamAdminAppState extends State<NgamAdminApp> {
   }
 
   Future<void> _bootstrap() async {
-    AppUpdateService.getAppVersion().catchError((_) => AppUpdateService.fallbackVersion);
+    AppUpdateService.getAppVersion()
+        .catchError((_) => AppUpdateService.fallbackVersion);
     try {
-      await dotenv.load(fileName: ".env");
-    } catch (_) {}
-
-    final String url = dotenv.env['SUPABASE_URL'] ?? 'https://rsueaoglsdxhzpupjljd.supabase.co';
-    final String key = dotenv.env['SUPABASE_ANON_KEY'] ?? 'sb_publishable_qP4whY5B6wxIasWOVGoPCw_vrhOXj_J';
-
-    try {
-      await Supabase.initialize(
-        url: url,
-        publishableKey: key,
-      );
+      await AdminEnvService.instance.initialize();
     } catch (e) {
       debugPrint('Supabase init error: $e');
     }
@@ -85,38 +75,47 @@ class _NgamAdminAppState extends State<NgamAdminApp> {
           );
         }
 
-        return MaterialApp.router(
-          title: 'Ngam Admin',
-          debugShowCheckedModeBanner: false,
-          routerConfig: appRouter,
-          theme: ThemeData(
-            useMaterial3: true,
-            brightness: Brightness.dark,
-            scaffoldBackgroundColor: const Color(0xFF0A0A14),
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: const Color(0xFF6C63FF),
-              brightness: Brightness.dark,
-              surface: const Color(0xFF0A0A14),
-            ),
-            fontFamily: 'Inter',
-            textTheme: const TextTheme(
-              bodyLarge: TextStyle(color: Colors.white),
-              bodyMedium: TextStyle(color: Colors.white70),
-            ),
-            iconTheme: const IconThemeData(color: Colors.white70),
-            elevatedButtonTheme: ElevatedButtonThemeData(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF6C63FF),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+        return ValueListenableBuilder<int>(
+          valueListenable: AdminEnvService.instance.clientVersion,
+          builder: (context, version, _) {
+            final isStaging = AdminEnvService.instance.isStaging;
+            return KeyedSubtree(
+              key: ValueKey<int>(version),
+              child: MaterialApp.router(
+                title: isStaging ? '[STAGING] Ngam Admin' : 'Ngam Admin',
+                debugShowCheckedModeBanner: false,
+                routerConfig: appRouter,
+                theme: ThemeData(
+                  useMaterial3: true,
+                  brightness: Brightness.dark,
+                  scaffoldBackgroundColor: const Color(0xFF0A0A14),
+                  colorScheme: ColorScheme.fromSeed(
+                    seedColor: const Color(0xFF6C63FF),
+                    brightness: Brightness.dark,
+                    surface: const Color(0xFF0A0A14),
+                  ),
+                  fontFamily: 'Inter',
+                  textTheme: const TextTheme(
+                    bodyLarge: TextStyle(color: Colors.white),
+                    bodyMedium: TextStyle(color: Colors.white70),
+                  ),
+                  iconTheme: const IconThemeData(color: Colors.white70),
+                  elevatedButtonTheme: ElevatedButtonThemeData(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF6C63FF),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
                 ),
+                builder: (context, child) => child != null
+                    ? ResponsiveLandscapeScale(child: child)
+                    : const SizedBox.shrink(),
               ),
-            ),
-          ),
-          builder: (context, child) => child != null
-              ? ResponsiveLandscapeScale(child: child)
-              : const SizedBox.shrink(),
+            );
+          },
         );
       },
     );

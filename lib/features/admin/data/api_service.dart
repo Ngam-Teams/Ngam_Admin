@@ -7,16 +7,18 @@
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/services/admin_env_service.dart';
 import '../models/business_summary_model.dart';
 
 class ApiService {
-  final SupabaseClient _client;
+  final SupabaseClient? _overrideClient;
+
+  SupabaseClient get _client => _overrideClient ?? AdminEnvService.instance.client;
 
   // Replace with your actual Supabase project URL at runtime via .env / config.
   static const String _edgeFunction = 'admin-business-manager';
 
-  ApiService({SupabaseClient? client})
-      : _client = client ?? Supabase.instance.client;
+  ApiService({SupabaseClient? client}) : _overrideClient = client;
 
   // ---------------------------------------------------------------------------
   // Business Directory

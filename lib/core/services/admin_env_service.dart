@@ -12,6 +12,7 @@
 //    remount cleanly with zero stale SupabaseClient references.
 // =============================================================================
 
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -303,6 +304,45 @@ class AdminEnvService {
         ),
       ),
     );
+  }
+
+  /// Silently signs in to the *other* environment (Staging if currently on Prod,
+  /// or Prod if currently on Staging) using the same email/password and persists
+  /// its session token so toggling environments works immediately with 1 login.
+  Future<void> preAuthenticateOtherEnvWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final otherEnv = currentEnv == AdminEnv.staging
+        ? AdminEnv.production
+        : AdminEnv.staging;
+    final otherCfg = configFor(otherEnv);
+    if (!otherCfg.isConfigured) return;
+
+    SupabaseClient? tempClient;
+    try {
+      tempClient = SupabaseClient(otherCfg.url, otherCfg.anonKey);
+      final res = await tempClient.auth.signInWithPassword(
+        email: email,
+        password: password,
+      );
+      final session = res.session;
+      if (session != null) {
+        final storage = SharedPreferencesLocalStorage(
+          persistSessionKey: 'sb-${otherCfg.projectRef}-admin-auth-token',
+        );
+        await storage.initialize();
+        await storage.persistSession(jsonEncode(session.toJson()));
+      }
+    } catch (e) {
+      debugPrint(
+        '[AdminEnvService] Background pre-auth for ${otherEnv.label} skipped: $e',
+      );
+    } finally {
+      try {
+        await tempClient?.dispose();
+      } catch (_) {}
+    }
   }
 
   User? _safeCurrentUser() {

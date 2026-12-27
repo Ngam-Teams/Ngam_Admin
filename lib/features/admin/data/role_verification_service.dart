@@ -26,9 +26,10 @@ class RoleVerificationService {
           .from('user_roles')
           .select('role')
           .eq('user_id', user.id)
-          .single();
+          .eq('role', 'super_admin')
+          .maybeSingle();
 
-      return response['role'] == 'super_admin';
+      return response?['role'] == 'super_admin';
     } on PostgrestException catch (e) {
       throw RoleVerificationException('Role lookup failed: ${e.message}');
     } catch (e) {

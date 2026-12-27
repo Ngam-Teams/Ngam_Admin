@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/services/app_update_service.dart';
 import '../../../core/utils/pwa_theme_bridge.dart';
 import '../../../widgets/ngam_aurora_auth_shell.dart';
+import '../../admin/data/role_verification_service.dart';
 
 /// ============================================================================
 /// Ngam Admin — Unified Aurora Super Admin Auth Portal
@@ -23,6 +25,8 @@ class _LoginScreenState extends State<LoginScreen>
   final _formKey = GlobalKey<FormState>();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _roleService = RoleVerificationService();
+  StreamSubscription<AuthState>? _authSub;
   bool _obscurePassword = true;
   bool _loading = false;
   bool _isDark = true;
@@ -43,10 +47,18 @@ class _LoginScreenState extends State<LoginScreen>
       duration: const Duration(milliseconds: 450),
     )..forward();
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeOutCubic);
+
+    // Handle Google OAuth redirect return cleanly with strict super_admin check
+    _authSub = Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      if (data.event == AuthChangeEvent.signedIn && !_loading) {
+        _verifySuperAdminAndNavigate();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _authSub?.cancel();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _fadeCtrl.dispose();
@@ -54,6 +66,36 @@ class _LoginScreenState extends State<LoginScreen>
   }
 
   String _t(String ms, String en) => _isMs ? ms : en;
+
+  Future<void> _verifySuperAdminAndNavigate() async {
+    bool ok = false;
+    try {
+      ok = await _roleService.isSuperAdmin();
+    } catch (_) {
+      ok = false;
+    }
+
+    if (!ok) {
+      try {
+        await Supabase.instance.client.auth.signOut();
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = _t(
+            'Akses ditolak: Akaun ini bukan Super Admin.',
+            'Access denied: This account does not have Super Admin privileges.',
+          );
+        });
+        context.go('/unauthorized');
+      }
+      return;
+    }
+
+    if (mounted) {
+      context.go('/admin');
+    }
+  }
 
   Future<void> _handleGoogleSignIn() async {
     setState(() {
@@ -66,7 +108,7 @@ class _LoginScreenState extends State<LoginScreen>
         redirectTo: kIsWeb ? Uri.base.origin : null,
       );
       if (mounted && Supabase.instance.client.auth.currentUser != null) {
-        context.go('/admin');
+        await _verifySuperAdminAndNavigate();
       }
     } on AuthException catch (e) {
       if (mounted) {
@@ -99,7 +141,7 @@ class _LoginScreenState extends State<LoginScreen>
         email: _emailCtrl.text.trim(),
         password: _passwordCtrl.text,
       );
-      if (mounted) context.go('/admin');
+      await _verifySuperAdminAndNavigate();
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {

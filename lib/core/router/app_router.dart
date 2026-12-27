@@ -17,8 +17,12 @@ import '../../features/admin/presentation/impersonation_view.dart';
 import '../../features/admin/presentation/system_control_view.dart';
 import '../../features/admin/presentation/platform_revenue_view.dart';
 import '../../features/admin/presentation/subscription_manager_view.dart';
+import '../../features/admin/data/role_verification_service.dart';
 import '../../features/admin/models/business_summary_model.dart';
 import '../../features/auth/presentation/login_screen.dart';
+
+// Cached verified super_admin user ID to avoid redundant DB queries on sub-route hops
+String? _verifiedSuperAdminUid;
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
@@ -66,11 +70,40 @@ class _UnauthorizedScreen extends StatelessWidget {
 
 final appRouter = GoRouter(
   initialLocation: '/login',
-  redirect: (context, state) {
-    final loggedIn = Supabase.instance.client.auth.currentUser != null;
-    final isLogin = state.matchedLocation == '/login';
-    if (!loggedIn && !isLogin) return '/login';
-    if (loggedIn && isLogin) return '/admin';
+  redirect: (context, state) async {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    final loc = state.matchedLocation;
+    final isLogin = loc == '/login';
+    final isUnauthorized = loc == '/unauthorized';
+
+    if (user == null) {
+      _verifiedSuperAdminUid = null;
+      if (!isLogin && !isUnauthorized) return '/login';
+      return null;
+    }
+
+    if (isUnauthorized) return null;
+
+    if (_verifiedSuperAdminUid != user.id) {
+      bool isAdmin = false;
+      try {
+        isAdmin = await RoleVerificationService(client: client).isSuperAdmin();
+      } catch (_) {
+        isAdmin = false;
+      }
+
+      if (!isAdmin) {
+        _verifiedSuperAdminUid = null;
+        try {
+          await client.auth.signOut();
+        } catch (_) {}
+        return '/unauthorized';
+      }
+      _verifiedSuperAdminUid = user.id;
+    }
+
+    if (isLogin) return '/admin';
     return null;
   },
   routes: [

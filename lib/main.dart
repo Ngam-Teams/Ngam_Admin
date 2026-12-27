@@ -9,6 +9,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import 'core/router/app_router.dart';
 import 'core/services/admin_env_service.dart';
@@ -94,10 +95,11 @@ class _NgamAdminAppState extends State<NgamAdminApp> {
                     brightness: Brightness.dark,
                     surface: const Color(0xFF0A0A14),
                   ),
-                  fontFamily: 'Inter',
-                  textTheme: const TextTheme(
-                    bodyLarge: TextStyle(color: Colors.white),
-                    bodyMedium: TextStyle(color: Colors.white70),
+                  textTheme: GoogleFonts.interTextTheme(
+                    ThemeData.dark().textTheme,
+                  ).copyWith(
+                    bodyLarge: GoogleFonts.inter(color: Colors.white),
+                    bodyMedium: GoogleFonts.inter(color: Colors.white70),
                   ),
                   iconTheme: const IconThemeData(color: Colors.white70),
                   elevatedButtonTheme: ElevatedButtonThemeData(

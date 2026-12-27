@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 /// ============================================================================
@@ -70,7 +71,7 @@ class NgamAuthPalette {
   }) {
     return InputDecoration(
       hintText: hintText,
-      hintStyle: TextStyle(fontFamily: 'Inter', 
+      hintStyle: GoogleFonts.inter(
         color: textMuted,
         fontSize: 13.5,
       ),
@@ -284,7 +285,7 @@ class NgamAuroraAuthShell extends StatelessWidget {
       child: Text(
         copyrightText,
         textAlign: TextAlign.center,
-        style: TextStyle(fontFamily: 'Inter', 
+        style: GoogleFonts.inter(
           fontSize: 10.5,
           color: palette.textMuted,
           height: 1.38,
@@ -378,7 +379,7 @@ class NgamAuroraAuthShell extends StatelessWidget {
           const SizedBox(width: 11),
           Text(
             productPill,
-            style: TextStyle(fontFamily: 'Outfit', 
+            style: GoogleFonts.outfit(
               fontSize: compact ? 22 : 26,
               fontWeight: FontWeight.w800,
               color: palette.textPrimary,
@@ -413,7 +414,7 @@ class NgamAuroraAuthShell extends StatelessWidget {
                       const SizedBox(height: 24),
                       Text(
                         heroTitle,
-                        style: TextStyle(fontFamily: 'Outfit', 
+                        style: GoogleFonts.outfit(
                           fontSize: 40,
                           fontWeight: FontWeight.w800,
                           color: palette.textPrimary,
@@ -426,7 +427,7 @@ class NgamAuroraAuthShell extends StatelessWidget {
                         constraints: const BoxConstraints(maxWidth: 460),
                         child: Text(
                           heroSubtitle,
-                          style: TextStyle(fontFamily: 'Inter', 
+                          style: GoogleFonts.inter(
                             fontSize: 14.5,
                             color: palette.textSecondary,
                             height: 1.55,
@@ -464,7 +465,7 @@ class NgamAuroraAuthShell extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     item.text,
-                                    style: TextStyle(fontFamily: 'Inter', 
+                                    style: GoogleFonts.inter(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w500,
                                       color: palette.textPrimary
@@ -480,7 +481,7 @@ class NgamAuroraAuthShell extends StatelessWidget {
                       const SizedBox(height: 26),
                       Text(
                         copyrightText,
-                        style: TextStyle(fontFamily: 'Inter', 
+                        style: GoogleFonts.inter(
                           fontSize: 11.5,
                           color: palette.textMuted,
                           height: 1.5,
@@ -537,7 +538,7 @@ class NgamAuroraAuthShell extends StatelessWidget {
                         heroSubtitle,
                         textAlign: TextAlign.center,
                         maxLines: 2,
-                        style: TextStyle(fontFamily: 'Inter', 
+                        style: GoogleFonts.inter(
                           fontSize: 12,
                           color: palette.textSecondary,
                           height: 1.38,

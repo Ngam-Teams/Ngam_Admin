@@ -2,7 +2,6 @@
 // Environment Switcher Widgets (Production <-> Staging)
 // Provides:
 //  - EnvSwitcherBadge: compact pill for Dashboard top bar & sidebar
-//  - EnvSegmentedToggle: inline Production / Staging toggle for Login Screen
 //  - StagingBannerStrip: unmistakable amber safety strip when on Staging DB
 //  - showEnvSwitcherSheet / showStagingConfigDialog: interactive modals
 // =============================================================================
@@ -155,7 +154,8 @@ class StagingBannerStrip extends StatelessWidget {
                 onTap: () => _performSwitch(context, AdminEnv.production),
                 borderRadius: BorderRadius.circular(8),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: AdminEnvColors.prodAccent.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(8),
@@ -181,171 +181,15 @@ class StagingBannerStrip extends StatelessWidget {
   }
 }
 
-/// Inline segmented toggle for the Login screen so Super Admin can select
-/// Production or Staging BEFORE signing in.
-class EnvSegmentedToggle extends StatelessWidget {
-  final bool isDark;
-  final VoidCallback? onSwitched;
-
-  const EnvSegmentedToggle({
-    super.key,
-    required this.isDark,
-    this.onSwitched,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<AdminEnv>(
-      valueListenable: AdminEnvService.instance.envNotifier,
-      builder: (context, env, _) {
-        final bg = isDark
-            ? Colors.white.withValues(alpha: 0.06)
-            : Colors.black.withValues(alpha: 0.05);
-        final border = isDark
-            ? Colors.white.withValues(alpha: 0.12)
-            : Colors.black.withValues(alpha: 0.10);
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: bg,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: border),
-                    ),
-                    child: Row(
-                      children: [
-                        _segment(
-                          context: context,
-                          target: AdminEnv.production,
-                          selected: env == AdminEnv.production,
-                          label: 'Production',
-                          accent: AdminEnvColors.prodAccent,
-                        ),
-                        const SizedBox(width: 4),
-                        _segment(
-                          context: context,
-                          target: AdminEnv.staging,
-                          selected: env == AdminEnv.staging,
-                          label: 'Staging',
-                          accent: AdminEnvColors.stagingAccent,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Tooltip(
-                  message: 'Tetapan Kredensial Staging',
-                  child: InkWell(
-                    onTap: () => showStagingConfigDialog(context),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: bg,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: border),
-                      ),
-                      child: Center(
-                        child: HugeIcon(
-                          icon: HugeIcons.strokeRoundedDatabaseSetting,
-                          color: isDark ? Colors.white70 : Colors.black54,
-                          size: 16,
-                          strokeWidth: 2.0,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 5),
-            Text(
-              'DB: ${AdminEnvService.instance.activeConfig.projectRef} (${env.shortTag})',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: AdminEnvColors.accentFor(env).withValues(alpha: 0.9),
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.3,
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _segment({
-    required BuildContext context,
-    required AdminEnv target,
-    required bool selected,
-    required String label,
-    required Color accent,
-  }) {
-    return Expanded(
-      child: InkWell(
-        onTap: selected
-            ? null
-            : () async {
-                final ok = await _performSwitch(
-                  context,
-                  target,
-                  navigateAfter: false,
-                );
-                if (ok) onSwitched?.call();
-              },
-        borderRadius: BorderRadius.circular(9),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 7),
-          decoration: BoxDecoration(
-            color: selected ? accent.withValues(alpha: 0.20) : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
-              color: selected ? accent.withValues(alpha: 0.55) : Colors.transparent,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: selected ? accent : (isDark ? Colors.white30 : Colors.black26),
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: selected
-                      ? accent
-                      : (isDark ? Colors.white60 : Colors.black54),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Interactive bottom sheet for switching between Production and Staging
 /// databases and inspecting / configuring Staging credentials.
 Future<void> showEnvSwitcherSheet(BuildContext context) async {
+  final prodHasSession =
+      await AdminEnvService.instance.hasStoredSessionFor(AdminEnv.production);
+  final stagingHasSession =
+      await AdminEnvService.instance.hasStoredSessionFor(AdminEnv.staging);
+  if (!context.mounted) return;
+
   await showModalBottomSheet<void>(
     context: context,
     backgroundColor: const Color(0xFF141422),
@@ -398,13 +242,34 @@ Future<void> showEnvSwitcherSheet(BuildContext context) async {
                               ),
                             ),
                             Text(
-                              'Sesi log masuk Production & Staging disimpan berasingan',
+                              'Sesi Production & Staging diasingkan secara selamat',
                               style: TextStyle(
                                 color: Colors.white54,
                                 fontSize: 11.5,
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'Tetapan Kredensial Staging',
+                        child: IconButton(
+                          onPressed: () async {
+                            Navigator.of(sheetCtx).pop();
+                            final saved = await showStagingConfigDialog(context);
+                            if (saved == true && context.mounted) {
+                              await _performSwitch(
+                                context,
+                                AdminEnv.staging,
+                                forceReinit: true,
+                              );
+                            }
+                          },
+                          icon: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedDatabaseSetting,
+                            color: Colors.white70,
+                            size: 19,
+                          ),
                         ),
                       ),
                     ],
@@ -414,6 +279,7 @@ Future<void> showEnvSwitcherSheet(BuildContext context) async {
                     title: 'Production',
                     subtitle: 'Live DB • ${prodCfg.host}',
                     badge: 'PROD',
+                    sessionText: prodHasSession ? 'Sesi Aktif' : 'Perlu Log Masuk',
                     accent: AdminEnvColors.prodAccent,
                     selected: activeEnv == AdminEnv.production,
                     configured: prodCfg.isConfigured,
@@ -425,8 +291,11 @@ Future<void> showEnvSwitcherSheet(BuildContext context) async {
                   const SizedBox(height: 10),
                   _EnvOptionTile(
                     title: 'Staging',
-                    subtitle: 'Ujian DB • ${stagingCfg.host}',
+                    subtitle:
+                        'Ujian DB • ${stagingCfg.host}${stagingCfg.isFromOverride ? ' (Override)' : ''}',
                     badge: 'STAGING',
+                    sessionText:
+                        stagingHasSession ? 'Sesi Aktif' : 'Perlu Log Masuk',
                     accent: AdminEnvColors.stagingAccent,
                     selected: activeEnv == AdminEnv.staging,
                     configured: stagingCfg.isConfigured,
@@ -449,6 +318,7 @@ class _EnvOptionTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final String badge;
+  final String sessionText;
   final Color accent;
   final bool selected;
   final bool configured;
@@ -458,6 +328,7 @@ class _EnvOptionTile extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.badge,
+    required this.sessionText,
     required this.accent,
     required this.selected,
     required this.configured,
@@ -507,7 +378,10 @@ class _EnvOptionTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
                           title,
@@ -517,7 +391,6 @@ class _EnvOptionTile extends StatelessWidget {
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
@@ -534,6 +407,24 @@ class _EnvOptionTile extends StatelessWidget {
                               fontSize: 9.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.6,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            sessionText,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -562,10 +453,10 @@ class _EnvOptionTile extends StatelessWidget {
                   size: 20,
                 )
               else
-                const Icon(
-                  Icons.chevron_right_rounded,
+                const HugeIcon(
+                  icon: HugeIcons.strokeRoundedArrowRight01,
                   color: Colors.white38,
-                  size: 20,
+                  size: 18,
                 ),
             ],
           ),
@@ -583,155 +474,168 @@ Future<bool?> showStagingConfigDialog(BuildContext context) async {
   final keyCtrl = TextEditingController(text: existing.anonKey);
   String? errorText;
 
-  return showDialog<bool>(
-    context: context,
-    builder: (dialogCtx) => StatefulBuilder(
-      builder: (ctx, setModalState) => AlertDialog(
-        backgroundColor: const Color(0xFF161626),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            HugeIcon(
-              icon: HugeIcons.strokeRoundedDatabaseSetting,
-              color: AdminEnvColors.stagingAccent,
-              size: 20,
-            ),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Kredensial Supabase Staging',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
+  try {
+    return await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setModalState) => AlertDialog(
+          backgroundColor: const Color(0xFF161626),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              HugeIcon(
+                icon: HugeIcons.strokeRoundedDatabaseSetting,
+                color: AdminEnvColors.stagingAccent,
+                size: 20,
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Kredensial Supabase Staging',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Masukkan URL & Publishable/Anon Key projek Supabase Staging. Hanya kunci awam (anon/publishable) — JANGAN guna service_role key.',
+                  style: TextStyle(
+                      color: Colors.white60, fontSize: 12, height: 1.4),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: urlCtrl,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  decoration: InputDecoration(
+                    labelText: 'STAGING_SUPABASE_URL',
+                    labelStyle:
+                        const TextStyle(color: Colors.white54, fontSize: 12),
+                    hintText: 'https://xxxxxxxxxxxx.supabase.co',
+                    hintStyle: const TextStyle(color: Colors.white30),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: 0.05),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.12)),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: keyCtrl,
+                  maxLines: 2,
+                  style: const TextStyle(color: Colors.white, fontSize: 12.5),
+                  decoration: InputDecoration(
+                    labelText: 'STAGING_SUPABASE_ANON_KEY',
+                    labelStyle:
+                        const TextStyle(color: Colors.white54, fontSize: 12),
+                    hintText: 'sb_publishable_... / eyJhbGci...',
+                    hintStyle: const TextStyle(color: Colors.white30),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: 0.05),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.12)),
+                    ),
+                  ),
+                ),
+                if (errorText != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    errorText!,
+                    style: const TextStyle(
+                      color: Colors.redAccent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            if (existing.isFromOverride)
+              TextButton(
+                onPressed: () async {
+                  await AdminEnvService.instance.clearStagingOverride();
+                  if (dialogCtx.mounted) Navigator.pop(dialogCtx, false);
+                },
+                child: const Text(
+                  'Set Semula',
+                  style: TextStyle(color: Colors.orangeAccent),
+                ),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogCtx, false),
+              child:
+                  const Text('Batal', style: TextStyle(color: Colors.white54)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AdminEnvColors.stagingAccent,
+                foregroundColor: Colors.black,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () async {
+                final url = urlCtrl.text.trim();
+                final key = keyCtrl.text.trim();
+                final parsed = Uri.tryParse(url);
+                if (parsed == null ||
+                    parsed.scheme != 'https' ||
+                    !parsed.host.contains('.')) {
+                  setModalState(
+                    () =>
+                        errorText = 'URL mesti bermula dengan https:// yang sah.',
+                  );
+                  return;
+                }
+                if (key.length < 16) {
+                  setModalState(
+                    () => errorText = 'Anon / Publishable Key tidak sah.',
+                  );
+                  return;
+                }
+                if (key.contains('service_role')) {
+                  setModalState(
+                    () => errorText =
+                        'DILARANG: Jangan masukkan service_role key di sini.',
+                  );
+                  return;
+                }
+                await AdminEnvService.instance.saveStagingCredentials(
+                  url: url,
+                  anonKey: key,
+                );
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx, true);
+              },
+              child: const Text(
+                'Simpan',
+                style: TextStyle(fontWeight: FontWeight.w800),
               ),
             ),
           ],
         ),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Masukkan URL & Publishable/Anon Key projek Supabase Staging. Hanya kunci awam (anon/publishable) — JANGAN guna service_role key.',
-                style: TextStyle(color: Colors.white60, fontSize: 12, height: 1.4),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: urlCtrl,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  labelText: 'STAGING_SUPABASE_URL',
-                  labelStyle: const TextStyle(color: Colors.white54, fontSize: 12),
-                  hintText: 'https://xxxxxxxxxxxx.supabase.co',
-                  hintStyle: const TextStyle(color: Colors.white30),
-                  filled: true,
-                  fillColor: Colors.white.withValues(alpha: 0.05),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: keyCtrl,
-                maxLines: 2,
-                style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                decoration: InputDecoration(
-                  labelText: 'STAGING_SUPABASE_ANON_KEY',
-                  labelStyle: const TextStyle(color: Colors.white54, fontSize: 12),
-                  hintText: 'sb_publishable_... / eyJhbGci...',
-                  hintStyle: const TextStyle(color: Colors.white30),
-                  filled: true,
-                  fillColor: Colors.white.withValues(alpha: 0.05),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
-                  ),
-                ),
-              ),
-              if (errorText != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  errorText!,
-                  style: const TextStyle(
-                    color: Colors.redAccent,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          if (existing.isFromOverride)
-            TextButton(
-              onPressed: () async {
-                await AdminEnvService.instance.clearStagingOverride();
-                if (dialogCtx.mounted) Navigator.pop(dialogCtx, false);
-              },
-              child: const Text(
-                'Set Semula',
-                style: TextStyle(color: Colors.orangeAccent),
-              ),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx, false),
-            child: const Text('Batal', style: TextStyle(color: Colors.white54)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AdminEnvColors.stagingAccent,
-              foregroundColor: Colors.black,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            onPressed: () async {
-              final url = urlCtrl.text.trim();
-              final key = keyCtrl.text.trim();
-              final parsed = Uri.tryParse(url);
-              if (parsed == null ||
-                  parsed.scheme != 'https' ||
-                  !parsed.host.contains('.')) {
-                setModalState(
-                  () => errorText = 'URL mesti bermula dengan https:// yang sah.',
-                );
-                return;
-              }
-              if (key.length < 16) {
-                setModalState(
-                  () => errorText = 'Anon / Publishable Key tidak sah.',
-                );
-                return;
-              }
-              if (key.contains('service_role')) {
-                setModalState(
-                  () => errorText =
-                      'DILARANG: Jangan masukkan service_role key di sini.',
-                );
-                return;
-              }
-              await AdminEnvService.instance.saveStagingCredentials(
-                url: url,
-                anonKey: key,
-              );
-              if (dialogCtx.mounted) Navigator.pop(dialogCtx, true);
-            },
-            child: const Text(
-              'Simpan',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
-          ),
-        ],
       ),
-    ),
-  );
+    );
+  } finally {
+    urlCtrl.dispose();
+    keyCtrl.dispose();
+  }
 }
 
 Future<bool> _performSwitch(

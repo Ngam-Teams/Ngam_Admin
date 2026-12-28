@@ -63,6 +63,8 @@ class AdminEnvConfig {
   }
 
   String get host => Uri.tryParse(url.trim())?.host ?? '—';
+
+  String get persistSessionKey => 'sb-$projectRef-admin-auth-token';
 }
 
 class AdminEnvSwitchResult {
@@ -156,6 +158,21 @@ class AdminEnvService {
   AdminEnvConfig configFor(AdminEnv env) =>
       env == AdminEnv.staging ? stagingConfig : productionConfig;
 
+  /// Checks whether a persisted auth token exists locally for [env].
+  Future<bool> hasStoredSessionFor(AdminEnv env) async {
+    if (env == currentEnv) {
+      return _safeCurrentUser() != null;
+    }
+    try {
+      final cfg = configFor(env);
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(cfg.persistSessionKey);
+      return raw != null && raw.trim().isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Bootstraps `.env`, saved environment preference, and initializes Supabase.
   Future<void> initialize() async {
     if (_initialized) return;
@@ -222,6 +239,23 @@ class AdminEnvService {
     await prefs.remove(_prefStagingKey);
     _stagingOverrideUrl = '';
     _stagingOverrideKey = '';
+  }
+
+  /// Signs out from the active Supabase environment AND purges persisted
+  /// tokens for both Production and Staging so no ghost session remains.
+  Future<void> signOutAll() async {
+    try {
+      await Supabase.instance.client.auth.signOut();
+    } catch (e) {
+      debugPrint('[AdminEnvService] Active signOut warning: $e');
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(productionConfig.persistSessionKey);
+      await prefs.remove(stagingConfig.persistSessionKey);
+    } catch (e) {
+      debugPrint('[AdminEnvService] Clear persisted sessions warning: $e');
+    }
   }
 
   /// Switches the live Supabase client cleanly between Production and Staging.
@@ -294,13 +328,12 @@ class AdminEnvService {
   }
 
   Future<void> _initSupabaseFor(AdminEnvConfig cfg) async {
-    final persistKey = 'sb-${cfg.projectRef}-admin-auth-token';
     await Supabase.initialize(
       url: cfg.url,
       publishableKey: cfg.anonKey,
       authOptions: FlutterAuthClientOptions(
         localStorage: SharedPreferencesLocalStorage(
-          persistSessionKey: persistKey,
+          persistSessionKey: cfg.persistSessionKey,
         ),
       ),
     );
@@ -309,6 +342,7 @@ class AdminEnvService {
   /// Silently signs in to the *other* environment (Staging if currently on Prod,
   /// or Prod if currently on Staging) using the same email/password and persists
   /// its session token so toggling environments works immediately with 1 login.
+  /// Call ONLY after verifying super_admin access on the primary environment.
   Future<void> preAuthenticateOtherEnvWithPassword({
     required String email,
     required String password,
@@ -327,12 +361,24 @@ class AdminEnvService {
         password: password,
       );
       final session = res.session;
-      if (session != null) {
-        final storage = SharedPreferencesLocalStorage(
-          persistSessionKey: 'sb-${otherCfg.projectRef}-admin-auth-token',
-        );
-        await storage.initialize();
-        await storage.persistSession(jsonEncode(session.toJson()));
+      final user = res.user;
+      if (session != null && user != null) {
+        // Verify super_admin role on the other env before persisting its token.
+        final roleRow = await tempClient
+            .from('user_roles')
+            .select('role')
+            .eq('user_id', user.id)
+            .eq('role', 'super_admin')
+            .maybeSingle();
+        if (roleRow?['role'] == 'super_admin') {
+          final storage = SharedPreferencesLocalStorage(
+            persistSessionKey: otherCfg.persistSessionKey,
+          );
+          await storage.initialize();
+          await storage.persistSession(jsonEncode(session.toJson()));
+        } else {
+          await tempClient.auth.signOut();
+        }
       }
     } catch (e) {
       debugPrint(

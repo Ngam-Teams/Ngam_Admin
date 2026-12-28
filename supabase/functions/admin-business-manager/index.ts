@@ -25,6 +25,7 @@ function buildCorsHeaders(req: Request): Record<string, string> {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALLOWED_TIERS = new Set(["free", "starter", "basic", "growth", "pro", "business", "enterprise"]);
+const ALLOWED_STATUSES = new Set(["active", "trial", "suspended"]);
 
 serve(async (req: Request) => {
   const corsHeaders = buildCorsHeaders(req);
@@ -85,6 +86,7 @@ serve(async (req: Request) => {
     const action = String(body?.action ?? "").trim();
     const businessId = String(body?.businessId ?? "").trim();
     const tier = String(body?.tier ?? "").trim().toLowerCase();
+    const status = String(body?.status ?? "").trim().toLowerCase();
 
     if (!businessId || !UUID_REGEX.test(businessId)) {
       return json({ error: "Valid businessId is required" }, 400);
@@ -137,23 +139,84 @@ serve(async (req: Request) => {
         return json({ success: true, message: "Business suspended successfully" }, 200);
       }
 
+      case "reactivate_business": {
+        const { error: reactivateError } = await supabaseAdmin
+          .from("businesses")
+          .update({ status: "active" })
+          .eq("id", businessId);
+
+        if (reactivateError) throw reactivateError;
+        await recordAudit(
+          "admin_reactivate_business",
+          `Super Admin reactivated business ${businessId}`,
+          { action, businessId },
+          "info",
+        );
+        return json({ success: true, message: "Business reactivated successfully" }, 200);
+      }
+
+      case "update_business_status": {
+        if (!status || !ALLOWED_STATUSES.has(status)) {
+          return json({ error: "Invalid business status" }, 400);
+        }
+        const { error: statusError } = await supabaseAdmin
+          .from("businesses")
+          .update({ status })
+          .eq("id", businessId);
+
+        if (statusError) throw statusError;
+        await recordAudit(
+          "admin_update_business_status",
+          `Super Admin updated business ${businessId} status to ${status}`,
+          { action, businessId, status },
+          status === "suspended" ? "critical" : "info",
+        );
+        return json({ success: true, message: `Business status updated to ${status}` }, 200);
+      }
+
       case "upgrade_business": {
         if (!tier || !ALLOWED_TIERS.has(tier)) {
           return json({ error: "Invalid subscription tier" }, 400);
         }
+        const updatePayload: Record<string, unknown> = {
+          business_subscription_tier: tier,
+        };
+        if (status && ALLOWED_STATUSES.has(status)) {
+          updatePayload.status = status;
+        }
         const { error: upgradeError } = await supabaseAdmin
           .from("businesses")
-          .update({ business_subscription_tier: tier })
+          .update(updatePayload)
           .eq("id", businessId);
 
         if (upgradeError) throw upgradeError;
         await recordAudit(
           "admin_upgrade_business",
           `Super Admin updated business ${businessId} tier to ${tier}`,
-          { action, businessId, tier },
+          { action, businessId, tier, ...(status ? { status } : {}) },
           "info",
         );
         return json({ success: true, message: `Business upgraded to ${tier}` }, 200);
+      }
+
+      case "update_platform_fee": {
+        const fee = Number(body?.platformFeePercent);
+        if (!Number.isFinite(fee) || fee < 0 || fee > 30) {
+          return json({ error: "Invalid platformFeePercent (must be 0..30)" }, 400);
+        }
+        const { error: feeError } = await supabaseAdmin
+          .from("businesses")
+          .update({ platform_fee_percent: Number(fee.toFixed(2)) })
+          .eq("id", businessId);
+
+        if (feeError) throw feeError;
+        await recordAudit(
+          "admin_update_platform_fee",
+          `Super Admin updated business ${businessId} platform fee to ${fee.toFixed(2)}%`,
+          { action, businessId, platform_fee_percent: Number(fee.toFixed(2)) },
+          "warning",
+        );
+        return json({ success: true, message: `Platform fee updated to ${fee.toFixed(2)}%` }, 200);
       }
 
       case "get_business_session": {

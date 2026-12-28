@@ -1,6 +1,6 @@
 {
-  "version": "0.1.60",
-  "build_number": 43,
-  "released_at": "2026-12-28T06:40:00Z",
-  "changelog": "Mengemas kini gaya glassmorphism Mod Cerah (Light Mode) pada skrin log masuk: Card Tint #FFFFFF 20%, Input & Butang Sekunder #FFFFFF 19%, sempadan 10%, blur 5px secara seragam merentas semua 4 aplikasi."
+  "version": "0.1.61",
+  "build_number": 44,
+  "released_at": "2026-12-28T09:58:28Z",
+  "changelog": "Audit menyeluruh dan pembaikan penuh Ngam Admin (Production dan Staging): menggantikan 100% data palsu dengan metrik langsung Supabase merentas Ringkasan, Hasil Platform, Pelan Langganan, DuitNow Clearing, Diagnostik Peniaga, Kawalan Kecemasan, DevOps dan Profil Premis; membaiki jadual Moderasi Feed (feed_posts, user_name) dan Pertikaian (total_amount); menambah pengesahan super_admin ketat, signOutAll, NgamNetworkImage selamat WebGL, ikon HugeIcons serasi WASM, migrasi SQL pariti penuh dan kemas kini Edge Functions."
 }

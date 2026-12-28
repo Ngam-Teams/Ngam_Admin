@@ -1,11 +1,8 @@
 // =============================================================================
 // main.dart
 // Entry point for Ngam Admin – Super Admin Portal.
-// Bootstraps Supabase, wires GoRouter, and applies the dark theme.
-//
-// ⚠️  Replace placeholder values with your actual Supabase project credentials:
-//     SUPABASE_URL  →  https://<your-project-ref>.supabase.co
-//     SUPABASE_ANON_KEY  →  your anon/public API key
+// Bootstraps dual-env Supabase (Production & Staging), wires GoRouter,
+// Web/PWA WebGL texture resume recovery, and unified dark glassmorphism theme.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -14,6 +11,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'core/router/app_router.dart';
 import 'core/services/admin_env_service.dart';
 import 'core/services/app_update_service.dart';
+import 'core/services/web_image_recovery.dart';
 import 'widgets/responsive_landscape_scale.dart';
 
 void main() {
@@ -28,13 +26,28 @@ class NgamAdminApp extends StatefulWidget {
   State<NgamAdminApp> createState() => _NgamAdminAppState();
 }
 
-class _NgamAdminAppState extends State<NgamAdminApp> {
+class _NgamAdminAppState extends State<NgamAdminApp>
+    with WidgetsBindingObserver {
   late final Future<void> _bootstrapFuture;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _bootstrapFuture = _bootstrap();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      WebImageRecovery.notifyAppResumed();
+    }
   }
 
   Future<void> _bootstrap() async {
@@ -80,6 +93,9 @@ class _NgamAdminAppState extends State<NgamAdminApp> {
           valueListenable: AdminEnvService.instance.clientVersion,
           builder: (context, version, _) {
             final isStaging = AdminEnvService.instance.isStaging;
+            final baseDarkText = GoogleFonts.interTextTheme(
+              ThemeData.dark().textTheme,
+            );
             return KeyedSubtree(
               key: ValueKey<int>(version),
               child: MaterialApp.router(
@@ -95,9 +111,15 @@ class _NgamAdminAppState extends State<NgamAdminApp> {
                     brightness: Brightness.dark,
                     surface: const Color(0xFF0A0A14),
                   ),
-                  textTheme: GoogleFonts.interTextTheme(
-                    ThemeData.dark().textTheme,
-                  ).copyWith(
+                  textTheme: baseDarkText.copyWith(
+                    headlineMedium: GoogleFonts.outfit(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    titleLarge: GoogleFonts.outfit(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
                     bodyLarge: GoogleFonts.inter(color: Colors.white),
                     bodyMedium: GoogleFonts.inter(color: Colors.white70),
                   ),

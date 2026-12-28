@@ -77,7 +77,7 @@ class _LoginScreenState extends State<LoginScreen>
 
   String _t(String ms, String en) => _isMs ? ms : en;
 
-  Future<void> _verifySuperAdminAndNavigate() async {
+  Future<bool> _verifySuperAdminAndNavigate() async {
     bool ok = false;
     try {
       ok = await _roleService.isSuperAdmin();
@@ -101,12 +101,13 @@ class _LoginScreenState extends State<LoginScreen>
         });
         context.go('/unauthorized');
       }
-      return;
+      return false;
     }
 
     if (mounted) {
       context.go('/admin');
     }
+    return true;
   }
 
   Future<void> _handleGoogleSignIn() async {
@@ -155,15 +156,17 @@ class _LoginScreenState extends State<LoginScreen>
         email: email,
         password: password,
       );
-      // Silently pre-authenticate the other DB (Staging <-> Production) so
-      // toggling inside the dashboard works immediately without a 2nd login.
-      unawaited(
-        AdminEnvService.instance.preAuthenticateOtherEnvWithPassword(
-          email: email,
-          password: password,
-        ),
-      );
-      await _verifySuperAdminAndNavigate();
+      final verified = await _verifySuperAdminAndNavigate();
+      // Silently pre-authenticate the other DB (Staging <-> Production) ONLY
+      // after super_admin access is confirmed on the active DB.
+      if (verified) {
+        unawaited(
+          AdminEnvService.instance.preAuthenticateOtherEnvWithPassword(
+            email: email,
+            password: password,
+          ),
+        );
+      }
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {

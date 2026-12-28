@@ -1,65 +1,117 @@
 // =============================================================================
 // Dashboard
-// Master layout for the Ngam Admin Super Admin portal.
-// Dark glassmorphism aesthetic with NavigationRail + content area (§5.2).
+// Master layout for the Ngam Admin Super Admin portal (Production & Staging).
+// 100% live Supabase telemetry — ZERO hardcoded or mock numbers.
 // =============================================================================
 
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
-
 import 'package:intl/intl.dart';
-
-import '../data/api_service.dart';
-import 'business_directory_view.dart';
-import 'billing_view.dart';
-import 'db_health_view.dart';
-import 'settings_view.dart';
-import 'kyc_verification_view.dart';
-import 'payout_clearinghouse_view.dart';
-import 'impersonation_view.dart';
-import 'system_control_view.dart';
-import 'feed_music_library_view.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'platform_revenue_view.dart';
-import 'subscription_manager_view.dart';
-import 'support_tickets_view.dart';
-import 'disputes_view.dart';
-import 'feed_moderation_view.dart';
-import 'widgets/bottom_nav.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/admin_env_service.dart';
 import '../../../core/services/app_update_service.dart';
 import '../../../widgets/env_switcher_widget.dart';
+import '../data/api_service.dart';
+import 'billing_view.dart';
+import 'business_directory_view.dart';
+import 'db_health_view.dart';
+import 'disputes_view.dart';
+import 'feed_moderation_view.dart';
+import 'feed_music_library_view.dart';
+import 'impersonation_view.dart';
+import 'kyc_verification_view.dart';
+import 'payout_clearinghouse_view.dart';
+import 'platform_revenue_view.dart';
+import 'settings_view.dart';
+import 'subscription_manager_view.dart';
+import 'support_tickets_view.dart';
+import 'system_control_view.dart';
+import 'widgets/bottom_nav.dart';
 
 class Dashboard extends StatefulWidget {
   const Dashboard({super.key});
 
   /// Preserves sidebar expanded/collapsed state across tab & route changes.
-  static final ValueNotifier<bool> isExpandedNotifier = ValueNotifier<bool>(true);
+  static final ValueNotifier<bool> isExpandedNotifier =
+      ValueNotifier<bool>(true);
 
   @override
   State<Dashboard> createState() => _DashboardState();
 }
 
 class _DashboardState extends State<Dashboard> {
+  final ApiService _api = ApiService();
+  final NumberFormat _currFmt =
+      NumberFormat.currency(locale: 'en_MY', symbol: 'RM ');
+
   int _selectedIndex = 0;
   String? _activeSubView;
+  bool _refreshingOverview = false;
+
+  late Future<Map<String, dynamic>> _overviewFuture;
+  Stream<List<Map<String, dynamic>>>? _openTicketsStream;
+  Stream<List<Map<String, dynamic>>>? _disputesStream;
 
   @override
   void initState() {
     super.initState();
+    _overviewFuture = _api.fetchDashboardOverview();
+    _initRealtimeStreams();
     AppUpdateService.checkOnStartup(context);
   }
 
+  void _initRealtimeStreams() {
+    final client = AdminEnvService.instance.client;
+    if (client.auth.currentUser != null) {
+      _openTicketsStream = client
+          .from('support_tickets')
+          .stream(primaryKey: ['id'])
+          .eq('status', 'open');
+      _disputesStream = _api.watchDisputes();
+    } else {
+      _openTicketsStream = null;
+      _disputesStream = null;
+    }
+  }
+
+  Future<void> _refreshOverview() async {
+    if (_refreshingOverview) return;
+    setState(() {
+      _refreshingOverview = true;
+      _overviewFuture = _api.fetchDashboardOverview();
+    });
+    try {
+      await _overviewFuture;
+    } catch (_) {
+      // Error is handled by FutureBuilder UI state
+    } finally {
+      if (mounted) {
+        setState(() => _refreshingOverview = false);
+      }
+    }
+  }
+
+  void _openSubView(String subView) {
+    setState(() => _activeSubView = subView);
+  }
+
+  void _closeSubView() {
+    setState(() {
+      _activeSubView = null;
+      _overviewFuture = _api.fetchDashboardOverview();
+    });
+  }
+
   static const _navItems = [
-    (icon: HugeIcons.strokeRoundedHome11, label: 'Overview'),
-    (icon: HugeIcons.strokeRoundedNote01, label: 'Businesses'),
-    (icon: HugeIcons.strokeRoundedInvoice01, label: 'Billing'),
+    (icon: HugeIcons.strokeRoundedHome11, label: 'Ringkasan'),
+    (icon: HugeIcons.strokeRoundedNote01, label: 'Premis'),
+    (icon: HugeIcons.strokeRoundedInvoice01, label: 'Bil'),
     (icon: HugeIcons.strokeRoundedRocket, label: 'DevOps'),
-    (icon: HugeIcons.strokeRoundedSettings01, label: 'Settings'),
+    (icon: HugeIcons.strokeRoundedSettings01, label: 'Tetapan'),
   ];
 
   @override
@@ -96,8 +148,12 @@ class _DashboardState extends State<Dashboard> {
     return BottomNav(
       currentIndex: _selectedIndex,
       onTap: (index) => setState(() {
+        final returningToOverview = index == 0 && (_selectedIndex != 0 || _activeSubView != null);
         _selectedIndex = index;
         _activeSubView = null;
+        if (returningToOverview) {
+          _overviewFuture = _api.fetchDashboardOverview();
+        }
       }),
       items: _navItems.map((item) {
         return NavItem(
@@ -109,7 +165,7 @@ class _DashboardState extends State<Dashboard> {
   }
 
   // ---------------------------------------------------------------------------
-  // Navigation Rail (Floating Collapsible Liquid Glass Sidebar — Ngam / Business)
+  // Navigation Rail (Floating Collapsible Liquid Glass Sidebar)
   // ---------------------------------------------------------------------------
 
   Widget _buildNavigationRail({
@@ -122,8 +178,9 @@ class _DashboardState extends State<Dashboard> {
             'Super Admin')
         .toString()
         .trim();
-    final String adminSub = (user?.email ?? 'Super Admin Portal').toString();
-    final double expandedWidth = (maxAvailableWidth * 0.35).clamp(180.0, 260.0);
+    final String adminSub = (user?.email ?? 'Portal Super Admin').toString();
+    final double expandedWidth =
+        (maxAvailableWidth * 0.35).clamp(190.0, 260.0);
     final double collapsedWidth = isCompactHeight ? 64.0 : 72.0;
 
     return ValueListenableBuilder<bool>(
@@ -146,7 +203,8 @@ class _DashboardState extends State<Dashboard> {
                 width: isExpanded ? expandedWidth : collapsedWidth,
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.05),
-                  borderRadius: BorderRadius.circular(isCompactHeight ? 22 : 28),
+                  borderRadius:
+                      BorderRadius.circular(isCompactHeight ? 22 : 28),
                   border: Border.all(
                     color: Colors.white.withValues(alpha: 0.12),
                     width: 1.2,
@@ -163,7 +221,7 @@ class _DashboardState extends State<Dashboard> {
                   children: [
                     SizedBox(height: isCompactHeight ? 8 : 16),
 
-                    // Top Bar (Logo & Expand / Shrink Interactions)
+                    // Top Bar (Logo & Expand / Shrink)
                     if (isExpanded)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -219,12 +277,12 @@ class _DashboardState extends State<Dashboard> {
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                   Text(
-                                    'Admin',
+                                    'ADMIN',
                                     style: TextStyle(
                                       color: Color(0xFF42A5F5),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 1.2,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.4,
                                     ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -233,7 +291,8 @@ class _DashboardState extends State<Dashboard> {
                               ),
                             ),
                             _CollapseSidebarButton(
-                              onTap: () => Dashboard.isExpandedNotifier.value = false,
+                              onTap: () =>
+                                  Dashboard.isExpandedNotifier.value = false,
                             ),
                           ],
                         ),
@@ -281,7 +340,8 @@ class _DashboardState extends State<Dashboard> {
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         Text(
@@ -298,7 +358,8 @@ class _DashboardState extends State<Dashboard> {
                                         Text(
                                           adminSub,
                                           style: TextStyle(
-                                            color: Colors.white.withValues(alpha: 0.45),
+                                            color: Colors.white
+                                                .withValues(alpha: 0.45),
                                             fontSize: 10.5,
                                             fontWeight: FontWeight.w500,
                                           ),
@@ -308,10 +369,10 @@ class _DashboardState extends State<Dashboard> {
                                       ],
                                     ),
                                   ),
-                                  Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 16,
-                                    color: Colors.white.withValues(alpha: 0.3),
+                                  HugeIcon(
+                                    icon: HugeIcons.strokeRoundedArrowRight01,
+                                    size: 15,
+                                    color: Colors.white.withValues(alpha: 0.35),
                                   ),
                                 ],
                               ),
@@ -353,10 +414,12 @@ class _DashboardState extends State<Dashboard> {
                         padding: EdgeInsets.zero,
                         physics: const ClampingScrollPhysics(),
                         itemCount: _navItems.length,
-                        separatorBuilder: (_, __) => SizedBox(height: isCompactHeight ? 2 : 4),
+                        separatorBuilder: (_, __) =>
+                            SizedBox(height: isCompactHeight ? 2 : 4),
                         itemBuilder: (context, index) {
                           final item = _navItems[index];
-                          final selected = index == _selectedIndex && _activeSubView == null;
+                          final selected =
+                              index == _selectedIndex && _activeSubView == null;
                           return _SidebarNavItem(
                             icon: item.icon,
                             label: item.label,
@@ -364,8 +427,14 @@ class _DashboardState extends State<Dashboard> {
                             isExpanded: isExpanded,
                             isCompactHeight: isCompactHeight,
                             onTap: () => setState(() {
+                              final returningToOverview = index == 0 &&
+                                  (_selectedIndex != 0 ||
+                                      _activeSubView != null);
                               _selectedIndex = index;
                               _activeSubView = null;
+                              if (returningToOverview) {
+                                _overviewFuture = _api.fetchDashboardOverview();
+                              }
                             }),
                           );
                         },
@@ -459,8 +528,8 @@ class _DashboardState extends State<Dashboard> {
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
         ),
         content: const Text(
-          'Adakah anda pasti mahu log keluar daripada konsol Ngam Admin?',
-          style: TextStyle(color: Colors.white70),
+          'Adakah anda pasti mahu log keluar daripada konsol Ngam Admin (termasuk sesi Production dan Staging)?',
+          style: TextStyle(color: Colors.white70, height: 1.4),
         ),
         actions: [
           TextButton(
@@ -471,7 +540,8 @@ class _DashboardState extends State<Dashboard> {
             style: ElevatedButton.styleFrom(
               backgroundColor: Colors.redAccent,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
             onPressed: () => Navigator.pop(dialogCtx, true),
             child: const Text('Log Keluar'),
@@ -481,7 +551,7 @@ class _DashboardState extends State<Dashboard> {
     );
     if (confirm == true) {
       resetSuperAdminGuardCache();
-      await AdminEnvService.instance.client.auth.signOut();
+      await AdminEnvService.instance.signOutAll();
       if (context.mounted) {
         context.go('/login');
       }
@@ -493,12 +563,13 @@ class _DashboardState extends State<Dashboard> {
   // ---------------------------------------------------------------------------
 
   Widget _buildContent(bool isDesktop) {
+    final env = AdminEnvService.instance.currentEnv;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         isDesktop ? 32 : 16,
-        isDesktop ? 28 : 14,
+        isDesktop ? 26 : 14,
         isDesktop ? 32 : 16,
-        isDesktop ? 32 : 0, // Removed extra bottom padding so content scrolls under navbar
+        isDesktop ? 24 : 0,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -510,7 +581,7 @@ class _DashboardState extends State<Dashboard> {
                 Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    onTap: () => setState(() => _activeSubView = null),
+                    onTap: _closeSubView,
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
                       width: 40,
@@ -522,10 +593,13 @@ class _DashboardState extends State<Dashboard> {
                           color: Colors.white.withValues(alpha: 0.10),
                         ),
                       ),
-                      child: const Icon(
-                        Icons.arrow_back_ios_new_rounded,
-                        color: Colors.white,
-                        size: 17,
+                      child: const Center(
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedArrowLeft01,
+                          color: Colors.white,
+                          size: 18,
+                          strokeWidth: 2.2,
+                        ),
                       ),
                     ),
                   ),
@@ -540,7 +614,7 @@ class _DashboardState extends State<Dashboard> {
                       _pageTitle,
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: isDesktop ? 26 : 21,
+                        fontSize: isDesktop ? 25 : 20,
                         fontWeight: FontWeight.w800,
                         letterSpacing: -0.4,
                       ),
@@ -549,9 +623,9 @@ class _DashboardState extends State<Dashboard> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Super Admin Portal',
+                      'Portal Super Admin · ${env.label}',
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.45),
+                        color: Colors.white.withValues(alpha: 0.48),
                         fontSize: isDesktop ? 13 : 12,
                         fontWeight: FontWeight.w500,
                       ),
@@ -581,25 +655,25 @@ class _DashboardState extends State<Dashboard> {
   String get _pageTitle {
     if (_activeSubView != null) {
       return switch (_activeSubView) {
-        'kyc' => 'SSM & KYC Verification',
-        'payouts' => 'DuitNow Payouts',
-        'impersonation' => 'Merchant Impersonation',
-        'killswitch' => 'Platform Controls',
-        'revenue' => 'Revenue & Take-Rate',
-        'subscriptions' => 'Plans & Overrides',
-        'tickets' => 'Pusat Tiket & Lapor Bug',
-        'disputes' => 'Pusat Pertikaian (Pemerhati & Penentu)',
-        'feed_moderation' => 'Moderasi Feed & Laporan Kandungan',
+        'kyc' => 'Pengesahan KYC',
+        'payouts' => 'Pelepasan DuitNow',
+        'impersonation' => 'Diagnostik Peniaga',
+        'killswitch' => 'Kawalan Platform',
+        'revenue' => 'Hasil Platform',
+        'subscriptions' => 'Pelan Langganan',
+        'tickets' => 'Tiket Sokongan',
+        'disputes' => 'Pusat Pertikaian',
+        'feed_moderation' => 'Moderasi Feed',
         'music' => 'Pustaka Muzik Feed',
         _ => 'Super Admin',
       };
     }
     return switch (_selectedIndex) {
-      0 => 'Overview',
-      1 => 'Business Directory',
-      2 => 'Billing',
+      0 => 'Ringkasan',
+      1 => 'Direktori Premis',
+      2 => 'Bil Bulanan',
       3 => 'DevOps',
-      4 => 'Settings',
+      4 => 'Tetapan',
       _ => 'Admin',
     };
   }
@@ -607,16 +681,16 @@ class _DashboardState extends State<Dashboard> {
   Widget _buildPageBody(bool isDesktop) {
     if (_activeSubView != null) {
       return switch (_activeSubView) {
-        'kyc' => KycVerificationView(onBack: () => setState(() => _activeSubView = null)),
-        'payouts' => PayoutClearinghouseView(onBack: () => setState(() => _activeSubView = null)),
-        'impersonation' => ImpersonationView(onBack: () => setState(() => _activeSubView = null)),
-        'killswitch' => SystemControlView(onBack: () => setState(() => _activeSubView = null)),
-        'revenue' => PlatformRevenueView(onBack: () => setState(() => _activeSubView = null)),
-        'subscriptions' => SubscriptionManagerView(onBack: () => setState(() => _activeSubView = null)),
-        'tickets' => SupportTicketsView(onBack: () => setState(() => _activeSubView = null)),
-        'disputes' => DisputesView(onBack: () => setState(() => _activeSubView = null)),
-        'feed_moderation' => FeedModerationView(onBack: () => setState(() => _activeSubView = null)),
-        'music' => FeedMusicLibraryView(onBack: () => setState(() => _activeSubView = null)),
+        'kyc' => KycVerificationView(onBack: _closeSubView),
+        'payouts' => PayoutClearinghouseView(onBack: _closeSubView),
+        'impersonation' => ImpersonationView(onBack: _closeSubView),
+        'killswitch' => SystemControlView(onBack: _closeSubView),
+        'revenue' => PlatformRevenueView(onBack: _closeSubView),
+        'subscriptions' => SubscriptionManagerView(onBack: _closeSubView),
+        'tickets' => SupportTicketsView(onBack: _closeSubView),
+        'disputes' => DisputesView(onBack: _closeSubView),
+        'feed_moderation' => FeedModerationView(onBack: _closeSubView),
+        'music' => FeedMusicLibraryView(onBack: _closeSubView),
         _ => _buildOverviewPage(isDesktop),
       };
     }
@@ -633,117 +707,155 @@ class _DashboardState extends State<Dashboard> {
   }
 
   // ---------------------------------------------------------------------------
-  // Overview Page – stat cards grid
+  // Overview Page – 100% Live Telemetry
   // ---------------------------------------------------------------------------
 
   Widget _buildOverviewPage(bool isDesktop) {
     return FutureBuilder<Map<String, dynamic>>(
-      future: ApiService().fetchDashboardStats(),
+      future: _overviewFuture,
       builder: (context, snapshot) {
         final data = snapshot.data;
-        final formatCurrency = NumberFormat.currency(locale: 'en_MY', symbol: 'RM ');
-
-        final rev = data?['platformRevenue'] ?? 0.0;
-        final businesses = data?['totalBusinesses']?.toString() ?? '—';
-        final active = data?['activeCount']?.toString() ?? '—';
-        final suspended = data?['suspendedCount']?.toString() ?? '—';
+        final isLoading =
+            snapshot.connectionState == ConnectionState.waiting && data == null;
+        final rev = (data?['platformRevenue'] as num?)?.toDouble() ?? 0.0;
+        final invoiceRev =
+            (data?['invoiceRevenue'] as num?)?.toDouble() ?? 0.0;
+        final businesses = (data?['totalBusinesses'] as num?)?.toInt() ?? 0;
+        final active = (data?['activeCount'] as num?)?.toInt() ?? 0;
+        final trial = (data?['trialCount'] as num?)?.toInt() ?? 0;
+        final suspended = (data?['suspendedCount'] as num?)?.toInt() ?? 0;
 
         return LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
 
-            return SingleChildScrollView(
-              padding: const EdgeInsets.only(bottom: 160),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. Responsive 4 Stat Cards (2x2 Grid on Mobile like Pusat Operasi)
-                  _buildAdminOverviewStats(
-                    width: width,
-                    data: data,
-                    rev: rev,
-                    businesses: businesses,
-                    active: active,
-                    suspended: suspended,
-                    formatCurrency: formatCurrency,
-                  ),
-                  const SizedBox(height: 24),
-
-                  // 2. Pusat Kawalan Pantas Super Admin (Quick Command Center)
-                  _buildSuperAdminCommandCenter(isDesktop),
-                  const SizedBox(height: 24),
-
-                  // 3. Responsive Dashboard Widgets
-                  if (width >= 1000)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 2, child: _buildRecentActivity()),
-                        const SizedBox(width: 24),
-                        Expanded(
-                          flex: 1,
-                          child: Column(
-                            children: [
-                              _buildSystemHealth(),
-                              const SizedBox(height: 24),
-                              _buildQuickActions(),
-                            ],
-                          ),
+            return RefreshIndicator(
+              color: const Color(0xFF6C63FF),
+              backgroundColor: const Color(0xFF141827),
+              onRefresh: _refreshOverview,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(bottom: 160),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (snapshot.hasError)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 16),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                              color: Colors.redAccent.withValues(alpha: 0.35)),
                         ),
-                      ],
-                    )
-                  else
-                    Column(
-                      children: [
-                        _buildRecentActivity(),
-                        const SizedBox(height: 24),
-                        _buildSystemHealth(),
-                        const SizedBox(height: 24),
-                        _buildQuickActions(),
-                      ],
+                        child: Row(
+                          children: [
+                            const HugeIcon(
+                              icon: HugeIcons.strokeRoundedAlert02,
+                              color: Colors.redAccent,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Gagal memuatkan data ringkasan: ${snapshot.error}',
+                                style: const TextStyle(
+                                    color: Colors.redAccent, fontSize: 12.5),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            TextButton(
+                              onPressed: _refreshOverview,
+                              child: const Text('Cuba Semula'),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                    // 1. 4 KPI Stat Cards (100% Live)
+                    _buildAdminOverviewStats(
+                      width: width,
+                      isLoading: isLoading,
+                      rev: rev,
+                      revBadge: invoiceRev > 0 ? 'Invois' : 'Komisen & MRR',
+                      businesses: businesses,
+                      trial: trial,
+                      active: active,
+                      suspended: suspended,
                     ),
-                  // 4. Optional loading/error indicator
-                  if (snapshot.connectionState == ConnectionState.waiting)
-                    const Padding(
-                      padding: EdgeInsets.all(16.0),
-                      child: Center(child: CircularProgressIndicator(color: Color(0xFF6C63FF))),
-                    )
-                  else if (snapshot.hasError)
-                    Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Text('Error loading stats: ${snapshot.error}', style: const TextStyle(color: Colors.redAccent)),
-                    ),
-                ],
+                    const SizedBox(height: 22),
+
+                    // 2. Pusat Kawalan Pantas Super Admin (10 Live Modules)
+                    _buildSuperAdminCommandCenter(data, isLoading),
+                    const SizedBox(height: 22),
+
+                    // 3. Recent Activity + Live System Snapshot + Quick Actions
+                    if (width >= 1000)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: _buildRecentActivity(data, isLoading),
+                          ),
+                          const SizedBox(width: 22),
+                          Expanded(
+                            flex: 1,
+                            child: Column(
+                              children: [
+                                _buildSystemHealth(data, isLoading),
+                                const SizedBox(height: 22),
+                                _buildQuickActions(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Column(
+                        children: [
+                          _buildRecentActivity(data, isLoading),
+                          const SizedBox(height: 22),
+                          _buildSystemHealth(data, isLoading),
+                          const SizedBox(height: 22),
+                          _buildQuickActions(),
+                        ],
+                      ),
+                  ],
+                ),
               ),
             );
-          }, // closes LayoutBuilder builder
-        ); // closes LayoutBuilder
-      }, // closes FutureBuilder builder
-    ); // closes FutureBuilder
-  } // closes _buildOverviewPage
+          },
+        );
+      },
+    );
+  }
 
   Widget _buildAdminOverviewStats({
     required double width,
-    required Map<String, dynamic>? data,
-    required dynamic rev,
-    required String businesses,
-    required String active,
-    required String suspended,
-    required NumberFormat formatCurrency,
+    required bool isLoading,
+    required double rev,
+    required String revBadge,
+    required int businesses,
+    required int trial,
+    required int active,
+    required int suspended,
   }) {
     final card0 = _buildAdminStatCard(
-      label: 'Platform Revenue',
-      value: data == null ? '...' : formatCurrency.format(rev),
-      badge: 'Kutipan',
+      label: 'Hasil Platform',
+      value: isLoading ? '...' : _currFmt.format(rev),
+      badge: revBadge,
       badgeColor: const Color(0xFF6C63FF),
       icon: HugeIcons.strokeRoundedChartIncrease,
       accentColor: const Color(0xFF6C63FF),
-      onTap: () => setState(() => _activeSubView = 'revenue'),
+      onTap: () => _openSubView('revenue'),
     );
     final card1 = _buildAdminStatCard(
-      label: 'Total Businesses',
-      value: data == null ? '...' : businesses,
-      badge: 'Berdaftar',
+      label: 'Jumlah Premis',
+      value: isLoading ? '...' : '$businesses',
+      badge: trial > 0 ? '$trial Percubaan' : 'Berdaftar',
       badgeColor: const Color(0xFF4ECDC4),
       icon: HugeIcons.strokeRoundedBuilding03,
       accentColor: const Color(0xFF4ECDC4),
@@ -753,21 +865,23 @@ class _DashboardState extends State<Dashboard> {
       }),
     );
     final card2 = _buildAdminStatCard(
-      label: 'Active Subscriptions',
-      value: data == null ? '...' : active,
+      label: 'Langganan Aktif',
+      value: isLoading ? '...' : '$active',
       badge: 'Aktif',
       badgeColor: const Color(0xFF44CF6C),
       icon: HugeIcons.strokeRoundedTickDouble01,
       accentColor: const Color(0xFF44CF6C),
-      onTap: () => setState(() => _activeSubView = 'subscriptions'),
+      onTap: () => _openSubView('subscriptions'),
     );
     final card3 = _buildAdminStatCard(
-      label: 'Suspended Accounts',
-      value: data == null ? '...' : suspended,
-      badge: 'Perhatian',
-      badgeColor: const Color(0xFFFF6B6B),
+      label: 'Akaun Digantung',
+      value: isLoading ? '...' : '$suspended',
+      badge: suspended > 0 ? 'Perhatian' : 'Bersih',
+      badgeColor:
+          suspended > 0 ? const Color(0xFFFF6B6B) : const Color(0xFF10B981),
       icon: HugeIcons.strokeRoundedCancel01,
-      accentColor: const Color(0xFFFF6B6B),
+      accentColor:
+          suspended > 0 ? const Color(0xFFFF6B6B) : const Color(0xFF10B981),
       onTap: () => setState(() {
         _selectedIndex = 1;
         _activeSubView = null;
@@ -871,18 +985,23 @@ class _DashboardState extends State<Dashboard> {
                       strokeWidth: 2.1,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: badgeColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      badge,
-                      style: TextStyle(
-                        color: badgeColor,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        badge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: badgeColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -920,19 +1039,110 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
-  Widget _buildSystemHealth() {
+  // ---------------------------------------------------------------------------
+  // Live System Health Snapshot (Real PostgreSQL Metrics via RPC)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildSystemHealth(Map<String, dynamic>? data, bool isLoading) {
+    final dbHealth = data?['dbHealth'] as Map<String, dynamic>?;
+    final pingMs = (data?['pingMs'] as num?)?.toInt();
+
+    final activeConns = (dbHealth?['active_connections'] as num?)?.toInt();
+    final maxConns = (dbHealth?['max_connections'] as num?)?.toInt();
+    final cacheHitRate = (dbHealth?['cache_hit_rate'] as num?)?.toDouble();
+    final dbSizeMb = (dbHealth?['db_size_mb'] as num?)?.toDouble();
+
+    final Color pingColor = pingMs == null
+        ? Colors.white54
+        : (pingMs < 400
+            ? const Color(0xFF44CF6C)
+            : (pingMs < 1000
+                ? const Color(0xFFF59E0B)
+                : const Color(0xFFEF4444)));
+
     return _buildPanel(
-      title: 'System Snapshot',
+      title: 'Status Pangkalan Data',
       icon: HugeIcons.strokeRoundedActivity01,
-      child: Column(
-        children: [
-          _buildHealthRow('Uptime', '99.99%', const Color(0xFF44CF6C)),
-          const SizedBox(height: 12),
-          _buildHealthRow('DB Load', '42%', const Color(0xFFF9C80E)),
-          const SizedBox(height: 12),
-          _buildHealthRow('Active Conns', '1,204', const Color(0xFF6C63FF)),
-        ],
+      trailing: TextButton(
+        onPressed: () => setState(() {
+          _selectedIndex = 3;
+          _activeSubView = null;
+        }),
+        child: const Text(
+          'DevOps',
+          style: TextStyle(
+            color: Color(0xFF9C96FF),
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
+      child: isLoading
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Color(0xFF6C63FF),
+                ),
+              ),
+            )
+          : Column(
+              children: [
+                _buildHealthRow(
+                  'Kependaman API',
+                  pingMs != null ? '$pingMs ms' : '—',
+                  pingColor,
+                ),
+                const SizedBox(height: 12),
+                if (dbHealth != null) ...[
+                  _buildHealthRow(
+                    'Sambungan Aktif',
+                    maxConns != null
+                        ? '${activeConns ?? 0} / $maxConns'
+                        : '${activeConns ?? 0}',
+                    const Color(0xFF6C63FF),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildHealthRow(
+                    'Kadar Cache DB',
+                    cacheHitRate != null
+                        ? '${cacheHitRate.toStringAsFixed(1)}%'
+                        : '—',
+                    (cacheHitRate ?? 0) >= 90
+                        ? const Color(0xFF44CF6C)
+                        : const Color(0xFFF59E0B),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildHealthRow(
+                    'Saiz Pangkalan Data',
+                    dbSizeMb != null
+                        ? '${dbSizeMb.toStringAsFixed(1)} MB'
+                        : '—',
+                    const Color(0xFF4ECDC4),
+                  ),
+                ] else
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: const Text(
+                      'RPC get_db_health_metrics belum dipasang pada projek Supabase ini. Jalankan migrasi SQL terbaru untuk metrik penuh.',
+                      style: TextStyle(
+                        color: Color(0xFFFBBF24),
+                        fontSize: 11.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 
@@ -940,11 +1150,20 @@ class _DashboardState extends State<Dashboard> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 14),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.65),
+              fontSize: 13.5,
+            ),
+          ),
         ),
+        const SizedBox(width: 8),
         Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               width: 8,
@@ -954,7 +1173,11 @@ class _DashboardState extends State<Dashboard> {
             const SizedBox(width: 8),
             Text(
               value,
-              style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
         ),
@@ -962,315 +1185,395 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
-  Widget _buildRecentActivity() {
-    final activities = [
-      (time: 'Just now', event: 'New business registered: Barbera', icon: HugeIcons.strokeRoundedBuilding03, color: const Color(0xFF4ECDC4)),
-      (time: '2h ago', event: 'Subscription upgraded: Coffee Shop', icon: HugeIcons.strokeRoundedArrowUp02, color: const Color(0xFF6C63FF)),
-      (time: '5h ago', event: 'Database backup completed', icon: HugeIcons.strokeRoundedDatabase01, color: const Color(0xFF44CF6C)),
-      (time: '1d ago', event: 'Account suspended: Test Corp', icon: HugeIcons.strokeRoundedCancel01, color: const Color(0xFFFF6B6B)),
-    ];
+  // ---------------------------------------------------------------------------
+  // Live Recent Activity (from `audit_logs` / recent `businesses`)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildRecentActivity(Map<String, dynamic>? data, bool isLoading) {
+    final raw = (data?['recentActivity'] as List?)
+            ?.whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList() ??
+        const <Map<String, dynamic>>[];
 
     return _buildPanel(
-      title: 'Recent Activity',
+      title: 'Aktiviti Terkini',
       icon: HugeIcons.strokeRoundedClock01,
-      child: Column(
-        children: activities
-            .map((a) => Padding(
-                  padding: const EdgeInsets.only(bottom: 16.0),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: a.color.withValues(alpha: 0.15),
-                          shape: BoxShape.circle,
-                        ),
-                        child: HugeIcon(icon: a.icon, color: a.color, size: 20),
+      child: isLoading
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Color(0xFF6C63FF),
+                ),
+              ),
+            )
+          : raw.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Center(
+                    child: Text(
+                      'Belum ada aktiviti sistem direkodkan dalam pangkalan data ini.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.5),
+                        fontSize: 13,
                       ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(a.event, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600)),
-                            const SizedBox(height: 2),
-                            Text(a.time, style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 12)),
-                          ],
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ))
-            .toList(),
-      ),
+                )
+              : Column(
+                  children: raw.map((a) {
+                    final type = (a['type'] ?? '').toString().toLowerCase();
+                    final severity =
+                        (a['severity'] ?? 'info').toString().toLowerCase();
+                    final title = (a['title'] ?? 'Aktiviti Sistem').toString();
+                    final subtitle = (a['subtitle'] ?? '').toString();
+                    final timeStr =
+                        _formatRelativeTime((a['created_at'] ?? '').toString());
+                    final Color col = _activityColor(type, severity);
+                    final dynamic icon = _activityIcon(type, severity);
+
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(9),
+                            decoration: BoxDecoration(
+                              color: col.withValues(alpha: 0.15),
+                              shape: BoxShape.circle,
+                            ),
+                            child: HugeIcon(icon: icon, color: col, size: 18),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  subtitle.isNotEmpty
+                                      ? '$subtitle · $timeStr'
+                                      : timeStr,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.48),
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
     );
   }
 
-  Widget _buildSuperAdminCommandCenter(bool isDesktop) {
+  Color _activityColor(String type, String severity) {
+    if (severity == 'critical' ||
+        type.contains('suspend') ||
+        type.contains('reject')) {
+      return const Color(0xFFFF6B6B);
+    }
+    if (severity == 'warning' || type.contains('setting')) {
+      return const Color(0xFFF59E0B);
+    }
+    if (type.contains('payout') ||
+        type.contains('invoice') ||
+        type.contains('paid')) {
+      return const Color(0xFF10B981);
+    }
+    if (type.contains('business')) {
+      return const Color(0xFF4ECDC4);
+    }
+    return const Color(0xFF6C63FF);
+  }
+
+  dynamic _activityIcon(String type, String severity) {
+    if (severity == 'critical' || type.contains('suspend')) {
+      return HugeIcons.strokeRoundedShield01;
+    }
+    if (type.contains('payout')) return HugeIcons.strokeRoundedBank;
+    if (type.contains('invoice') || type.contains('bill')) {
+      return HugeIcons.strokeRoundedInvoice01;
+    }
+    if (type.contains('business')) return HugeIcons.strokeRoundedBuilding03;
+    if (type.contains('setting')) return HugeIcons.strokeRoundedSettings01;
+    return HugeIcons.strokeRoundedActivity01;
+  }
+
+  String _formatRelativeTime(String iso) {
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return 'Baru direkod';
+    final diff = DateTime.now().difference(dt);
+    if (diff.inSeconds < 60) return 'Baru sahaja';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m lalu';
+    if (diff.inHours < 24) return '${diff.inHours}j lalu';
+    if (diff.inDays < 7) return '${diff.inDays}h lalu';
+    return DateFormat('dd MMM yyyy').format(dt);
+  }
+
+  String _compactRm(double amount) {
+    if (amount >= 1000000) {
+      return 'RM ${(amount / 1000000).toStringAsFixed(1)}M';
+    }
+    if (amount >= 1000) {
+      return 'RM ${(amount / 1000).toStringAsFixed(1)}k';
+    }
+    return 'RM ${amount.toStringAsFixed(0)}';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Command Center (10 Live Super Admin Modules — Zero Hardcoded Badges)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildSuperAdminCommandCenter(
+    Map<String, dynamic>? data,
+    bool isLoading,
+  ) {
     final client = AdminEnvService.instance.client;
+    final pendingKyc = (data?['pendingKycCount'] as num?)?.toInt() ?? 0;
+    final pendingPayoutCount =
+        (data?['pendingPayoutCount'] as num?)?.toInt() ?? 0;
+    final pendingPayoutAmt =
+        (data?['pendingPayoutAmount'] as num?)?.toDouble() ?? 0.0;
+    final activeCount = (data?['activeCount'] as num?)?.toInt() ?? 0;
+    final totalBiz = (data?['totalBusinesses'] as num?)?.toInt() ?? 0;
+    final anyKillSwitch = data?['anyKillSwitchActive'] == true;
+    final platformRev = (data?['platformRevenue'] as num?)?.toDouble() ?? 0.0;
+    final pendingReports =
+        (data?['pendingReportsCount'] as num?)?.toInt() ?? 0;
+    final activeMusic = (data?['activeMusicCount'] as num?)?.toInt() ?? 0;
+
     return StreamBuilder<AuthState>(
       stream: client.auth.onAuthStateChange,
       builder: (context, _) {
         final isSignedIn = client.auth.currentUser != null;
         return StreamBuilder<List<Map<String, dynamic>>>(
-          stream: isSignedIn
-              ? client
-                  .from('support_tickets')
-                  .stream(primaryKey: ['id'])
-                  .eq('status', 'open')
-              : null,
-          builder: (context, snapshot) {
-            final openCount = snapshot.data?.length ?? 0;
+          stream: isSignedIn ? _openTicketsStream : null,
+          builder: (context, ticketSnap) {
+            final openTickets = ticketSnap.data?.length ?? 0;
             final ticketBadge = !isSignedIn
                 ? 'Perlu Log Masuk'
-                : (openCount > 0 ? '$openCount Baru' : 'Live Triage');
+                : (openTickets > 0 ? '$openTickets Baru' : 'Semua Selesai');
             final ticketBadgeColor = !isSignedIn
                 ? const Color(0xFFF59E0B)
-                : (openCount > 0
+                : (openTickets > 0
                     ? const Color(0xFFEF4444)
-                    : const Color(0xFF4ECDC4));
+                    : const Color(0xFF10B981));
 
-        final commands = [
-          (
-            title: 'SSM & KYC Hub',
-            subtitle: 'Verifikasi pendaftaran SSM & akaun peniaga',
-            icon: HugeIcons.strokeRoundedLegal01,
-            color: const Color(0xFF6C63FF),
-            badge: '3 Menunggu',
-            badgeColor: const Color(0xFFF59E0B),
-            subView: 'kyc',
-          ),
-          (
-            title: 'DuitNow Clearing',
-            subtitle: 'Pelepasan dana escrow harian ke akaun bank',
-            icon: HugeIcons.strokeRoundedBank,
-            color: const Color(0xFF10B981),
-            badge: 'RM 42.8k',
-            badgeColor: const Color(0xFF10B981),
-            subView: 'payouts',
-          ),
-          (
-            title: 'Ghost Impersonate',
-            subtitle: 'Masuk pandangan kedai untuk bantuan teknikal',
-            icon: HugeIcons.strokeRoundedUserAccount,
-            color: const Color(0xFFF59E0B),
-            badge: '1-Klik Akses',
-            badgeColor: const Color(0xFF6C63FF),
-            subView: 'impersonation',
-          ),
-          (
-            title: 'Platform Kill-Switch',
-            subtitle: 'Suis kecemasan & mod penyelenggaraan',
-            icon: HugeIcons.strokeRoundedShield01,
-            color: const Color(0xFFEF4444),
-            badge: 'Normal 99.9%',
-            badgeColor: const Color(0xFF10B981),
-            subView: 'killswitch',
-          ),
-          (
-            title: 'Hasil & Take-Rate',
-            subtitle: 'Analisis komisen MDR 1.5% & SaaS MRR',
-            icon: HugeIcons.strokeRoundedChartIncrease,
-            color: const Color(0xFF4ECDC4),
-            badge: 'RM 40.8k Net',
-            badgeColor: const Color(0xFF4ECDC4),
-            subView: 'revenue',
-          ),
-          (
-            title: 'Plan & Overrides',
-            subtitle: 'Lanjut trial percuma, ubah tier & gantung',
-            icon: HugeIcons.strokeRoundedCrown02,
-            color: const Color(0xFF8B5CF6),
-            badge: '5 Merchant',
-            badgeColor: const Color(0xFF8B5CF6),
-            subView: 'subscriptions',
-          ),
-          (
-            title: 'Pusat Tiket & Lapor Bug',
-            subtitle: 'Triaj laporan pepijat, bukti tangkap layar & maklum balas pengguna/peniaga',
-            icon: HugeIcons.strokeRoundedCustomerSupport,
-            color: const Color(0xFF4ECDC4),
-            badge: ticketBadge,
-            badgeColor: ticketBadgeColor,
-            subView: 'tickets',
-          ),
-        ];
+            return StreamBuilder<List<Map<String, dynamic>>>(
+              stream: isSignedIn ? _disputesStream : null,
+              builder: (context, dispSnap) {
+                final allDisp =
+                    dispSnap.data ?? const <Map<String, dynamic>>[];
+                final activeDisp = allDisp.where((d) {
+                  final st = (d['status'] ?? '').toString();
+                  return !st.startsWith('resolved_') && st != 'withdrawn';
+                }).length;
+                final medDisp = allDisp.where((d) {
+                  final st = (d['status'] ?? '').toString();
+                  return st == 'escalated' || st == 'under_review';
+                }).length;
+                final dispBadge = !isSignedIn
+                    ? 'Perlu Log Masuk'
+                    : (medDisp > 0
+                        ? '$medDisp Mediator'
+                        : (activeDisp > 0 ? '$activeDisp Aktif' : 'Tiada Kes'));
+                final dispBadgeColor = !isSignedIn
+                    ? const Color(0xFFF59E0B)
+                    : (medDisp > 0
+                        ? const Color(0xFFA855F7)
+                        : (activeDisp > 0
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFF10B981)));
 
-        final disputesCard = StreamBuilder<List<Map<String, dynamic>>>(
-          stream: isSignedIn ? ApiService().watchDisputes() : null,
-          builder: (context, dispSnap) {
-            final allDisp = dispSnap.data ?? const <Map<String, dynamic>>[];
-            final activeDisp = allDisp.where((d) {
-              final st = (d['status'] ?? '').toString();
-              return !st.startsWith('resolved_') && st != 'withdrawn';
-            }).length;
-            final medDisp = allDisp.where((d) {
-              final st = (d['status'] ?? '').toString();
-              return st == 'escalated' || st == 'under_review';
-            }).length;
-            final dispBadge = !isSignedIn
-                ? 'Perlu Log Masuk'
-                : (medDisp > 0
-                    ? '$medDisp Mediator'
-                    : (activeDisp > 0 ? '$activeDisp Aktif' : 'Pemerhati'));
+                final cards = <Widget>[
+                  _buildCommandCard((
+                    title: 'Pengesahan KYC',
+                    subtitle: 'Semak dokumen SSM, IC pemilik dan kelulusan',
+                    icon: HugeIcons.strokeRoundedLegal01,
+                    color: const Color(0xFF6C63FF),
+                    badge: isLoading
+                        ? '...'
+                        : (pendingKyc > 0 ? '$pendingKyc Menunggu' : 'Selesai'),
+                    badgeColor: pendingKyc > 0
+                        ? const Color(0xFFF59E0B)
+                        : const Color(0xFF10B981),
+                    subView: 'kyc',
+                  )),
+                  _buildCommandCard((
+                    title: 'Pelepasan DuitNow',
+                    subtitle: 'Proses pengeluaran dana escrow ke bank peniaga',
+                    icon: HugeIcons.strokeRoundedBank,
+                    color: const Color(0xFF10B981),
+                    badge: isLoading
+                        ? '...'
+                        : (pendingPayoutCount > 0
+                            ? _compactRm(pendingPayoutAmt)
+                            : 'Tiada Tuntutan'),
+                    badgeColor: pendingPayoutCount > 0
+                        ? const Color(0xFFF59E0B)
+                        : const Color(0xFF10B981),
+                    subView: 'payouts',
+                  )),
+                  _buildCommandCard((
+                    title: 'Diagnostik Peniaga',
+                    subtitle: 'Semak pesanan, tempahan dan baki kedai secara langsung',
+                    icon: HugeIcons.strokeRoundedUserAccount,
+                    color: const Color(0xFFF59E0B),
+                    badge: isLoading ? '...' : '$activeCount Aktif',
+                    badgeColor: const Color(0xFF6C63FF),
+                    subView: 'impersonation',
+                  )),
+                  _buildCommandCard((
+                    title: 'Kawalan Kecemasan',
+                    subtitle: 'Mod penyelenggaraan, sekatan bayaran dan kadar caj',
+                    icon: HugeIcons.strokeRoundedShield01,
+                    color: const Color(0xFFEF4444),
+                    badge: isLoading
+                        ? '...'
+                        : (anyKillSwitch ? 'Sekatan Aktif' : 'Operasi Normal'),
+                    badgeColor: anyKillSwitch
+                        ? const Color(0xFFEF4444)
+                        : const Color(0xFF10B981),
+                    subView: 'killswitch',
+                  )),
+                  _buildCommandCard((
+                    title: 'Hasil Platform',
+                    subtitle: 'Analisis GMV, komisen platform dan MRR langganan',
+                    icon: HugeIcons.strokeRoundedChartIncrease,
+                    color: const Color(0xFF4ECDC4),
+                    badge: isLoading ? '...' : _compactRm(platformRev),
+                    badgeColor: const Color(0xFF4ECDC4),
+                    subView: 'revenue',
+                  )),
+                  _buildCommandCard((
+                    title: 'Pelan Langganan',
+                    subtitle: 'Urus tier Starter, Pro, Enterprise dan caj khas',
+                    icon: HugeIcons.strokeRoundedCrown02,
+                    color: const Color(0xFF8B5CF6),
+                    badge: isLoading ? '...' : '$totalBiz Premis',
+                    badgeColor: const Color(0xFF8B5CF6),
+                    subView: 'subscriptions',
+                  )),
+                  _buildCommandCard((
+                    title: 'Tiket Sokongan',
+                    subtitle: 'Triaj laporan pepijat dan aduan pengguna serta peniaga',
+                    icon: HugeIcons.strokeRoundedCustomerSupport,
+                    color: const Color(0xFF4ECDC4),
+                    badge: ticketBadge,
+                    badgeColor: ticketBadgeColor,
+                    subView: 'tickets',
+                  )),
+                  _buildCommandCard((
+                    title: 'Pusat Pertikaian',
+                    subtitle: 'Perhati chat asal, sertai mediasi dan laksana escrow',
+                    icon: HugeIcons.strokeRoundedLegal01,
+                    color: const Color(0xFFF59E0B),
+                    badge: dispBadge,
+                    badgeColor: dispBadgeColor,
+                    subView: 'disputes',
+                  )),
+                  _buildCommandCard((
+                    title: 'Moderasi Feed',
+                    subtitle: 'Semak laporan kandungan pengguna dan padam pos',
+                    icon: HugeIcons.strokeRoundedFlag02,
+                    color: const Color(0xFFFF6B6B),
+                    badge: isLoading
+                        ? '...'
+                        : (pendingReports > 0
+                            ? '$pendingReports Laporan'
+                            : 'Bersih'),
+                    badgeColor: pendingReports > 0
+                        ? const Color(0xFFFF6B6B)
+                        : const Color(0xFF10B981),
+                    subView: 'feed_moderation',
+                  )),
+                  _buildCommandCard((
+                    title: 'Pustaka Muzik',
+                    subtitle: 'Urus trek audio bebas royalti R2 untuk Ngam Feed',
+                    icon: HugeIcons.strokeRoundedMusicNote03,
+                    color: const Color(0xFFED0058),
+                    badge: isLoading ? '...' : '$activeMusic Trek Aktif',
+                    badgeColor: const Color(0xFFED0058),
+                    subView: 'music',
+                  )),
+                ];
 
-            return _buildCommandCard((
-              title: 'Pusat Pertikaian (Pemerhati & Penentu)',
-              subtitle:
-                  'Pantau chat asal kedai-pelanggan, sertai mediasi 3-hala & putuskan escrow',
-              icon: HugeIcons.strokeRoundedLegal01,
-              color: const Color(0xFFF59E0B),
-              badge: dispBadge,
-              badgeColor: !isSignedIn
-                  ? const Color(0xFFF59E0B)
-                  : (medDisp > 0
-                      ? const Color(0xFFA855F7)
-                      : (activeDisp > 0
-                          ? const Color(0xFFF59E0B)
-                          : const Color(0xFF10B981))),
-              subView: 'disputes',
-            ));
-
-          },
-        );
-
-        final musicCard = _buildCommandCard((
-          title: 'Pustaka Muzik Feed',
-          subtitle: 'Urus lagu bebas royalti (R2 MP3) untuk Ngam Feed',
-          icon: HugeIcons.strokeRoundedMusicNote03,
-          color: const Color(0xFFED0058),
-          badge: 'R2 Audio',
-          badgeColor: const Color(0xFFED0058),
-          subView: 'music',
-        ));
-
-        return _buildPanel(
-          title: 'Pusat Kawalan Pantas Super Admin',
-          icon: HugeIcons.strokeRoundedCommand,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 700;
-
-              if (isWide) {
-                return Column(
-                  children: [
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: _buildCommandCard(commands[0])),
-                          const SizedBox(width: 12),
-                          Expanded(child: _buildCommandCard(commands[1])),
-                          const SizedBox(width: 12),
-                          Expanded(child: _buildCommandCard(commands[2])),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: _buildCommandCard(commands[3])),
-                          const SizedBox(width: 12),
-                          Expanded(child: _buildCommandCard(commands[4])),
-                          const SizedBox(width: 12),
-                          Expanded(child: _buildCommandCard(commands[5])),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: _buildCommandCard(commands[6])),
-                          const SizedBox(width: 12),
-                          Expanded(child: disputesCard),
-                          const SizedBox(width: 12),
-                          Expanded(child: musicCard),
-                        ],
-                      ),
-                    ),
-                  ],
+                return _buildPanel(
+                  title: 'Pusat Kawalan Super Admin',
+                  icon: HugeIcons.strokeRoundedCommand,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final cols = constraints.maxWidth >= 960
+                          ? 4
+                          : (constraints.maxWidth >= 660 ? 3 : 2);
+                      return _buildResponsiveCardGrid(cards, cols);
+                    },
+                  ),
                 );
-              } else {
-                return Column(
-                  children: [
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: _buildCommandCard(commands[0])),
-                          const SizedBox(width: 12),
-                          Expanded(child: _buildCommandCard(commands[1])),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: _buildCommandCard(commands[2])),
-                          const SizedBox(width: 12),
-                          Expanded(child: _buildCommandCard(commands[3])),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: _buildCommandCard(commands[4])),
-                          const SizedBox(width: 12),
-                          Expanded(child: _buildCommandCard(commands[5])),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: _buildCommandCard(commands[6])),
-                          const SizedBox(width: 12),
-                          Expanded(child: disputesCard),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(child: musicCard),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              }
-            },
-          ),
-        );
+              },
+            );
           },
         );
       },
     );
   }
 
+  Widget _buildResponsiveCardGrid(List<Widget> cards, int columns) {
+    final rows = <Widget>[];
+    for (int i = 0; i < cards.length; i += columns) {
+      final slice = cards.sublist(
+        i,
+        (i + columns) > cards.length ? cards.length : (i + columns),
+      );
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (int c = 0; c < columns; c++) ...[
+                if (c > 0) const SizedBox(width: 12),
+                Expanded(
+                  child: c < slice.length ? slice[c] : const SizedBox.shrink(),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+      if (i + columns < cards.length) {
+        rows.add(const SizedBox(height: 12));
+      }
+    }
+    return Column(children: rows);
+  }
+
   Widget _buildCommandCard(dynamic cmd) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () => setState(() => _activeSubView = cmd.subView),
+        onTap: () => _openSubView(cmd.subView as String),
         borderRadius: BorderRadius.circular(18),
         splashColor: Colors.transparent,
         highlightColor: Colors.white.withValues(alpha: 0.05),
         child: Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.05),
             borderRadius: BorderRadius.circular(18),
@@ -1280,7 +1583,7 @@ class _DashboardState extends State<Dashboard> {
             ),
             boxShadow: [
               BoxShadow(
-                color: (cmd.color as Color).withValues(alpha: 0.08),
+                color: (cmd.color as Color).withValues(alpha: 0.07),
                 blurRadius: 14,
                 offset: const Offset(0, 4),
               ),
@@ -1293,7 +1596,7 @@ class _DashboardState extends State<Dashboard> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(9),
+                    padding: const EdgeInsets.all(8.5),
                     decoration: BoxDecoration(
                       color: (cmd.color as Color).withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(12),
@@ -1301,22 +1604,29 @@ class _DashboardState extends State<Dashboard> {
                     child: HugeIcon(
                       icon: cmd.icon,
                       color: cmd.color as Color,
-                      size: 20,
+                      size: 19,
                       strokeWidth: 2.1,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: (cmd.badgeColor as Color).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      cmd.badge,
-                      style: TextStyle(
-                        color: cmd.badgeColor as Color,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color:
+                            (cmd.badgeColor as Color).withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        cmd.badge as String,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: cmd.badgeColor as Color,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
@@ -1324,29 +1634,26 @@ class _DashboardState extends State<Dashboard> {
               ),
               const SizedBox(height: 12),
               Text(
-                cmd.title,
+                cmd.title as String,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 14.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.2,
                 ),
               ),
               const SizedBox(height: 4),
-              SizedBox(
-                height: 32,
-                child: Text(
-                  cmd.subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.55),
-                    fontSize: 11.5,
-                    height: 1.3,
-                    fontWeight: FontWeight.w500,
-                  ),
+              Text(
+                cmd.subtitle as String,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.55),
+                  fontSize: 11.5,
+                  height: 1.35,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
@@ -1358,55 +1665,43 @@ class _DashboardState extends State<Dashboard> {
 
   Widget _buildQuickActions() {
     return _buildPanel(
-      title: 'Tindakan Terus Super Admin',
+      title: 'Tindakan Pantas',
       icon: HugeIcons.strokeRoundedZap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _QuickActionButton(
-            label: 'SSM & KYC Approvals',
+            label: 'Semakan KYC Peniaga',
             icon: HugeIcons.strokeRoundedLegal01,
-            onTap: () => setState(() => _activeSubView = 'kyc'),
+            onTap: () => _openSubView('kyc'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 9),
           _QuickActionButton(
-            label: 'DuitNow Payout Clearing',
+            label: 'Pelepasan DuitNow',
             icon: HugeIcons.strokeRoundedBank,
-            onTap: () => setState(() => _activeSubView = 'payouts'),
+            onTap: () => _openSubView('payouts'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 9),
           _QuickActionButton(
-            label: 'Ghost Login / Impersonate',
-            icon: HugeIcons.strokeRoundedUserAccount,
-            onTap: () => setState(() => _activeSubView = 'impersonation'),
+            label: 'Moderasi Feed',
+            icon: HugeIcons.strokeRoundedFlag02,
+            onTap: () => _openSubView('feed_moderation'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 9),
           _QuickActionButton(
-            label: 'Platform Emergency Controls',
+            label: 'Pusat Pertikaian',
             icon: HugeIcons.strokeRoundedShield01,
-            onTap: () => setState(() => _activeSubView = 'killswitch'),
+            onTap: () => _openSubView('disputes'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 9),
           _QuickActionButton(
-            label: 'Platform Revenue & Take-Rate',
-            icon: HugeIcons.strokeRoundedChartIncrease,
-            onTap: () => setState(() => _activeSubView = 'revenue'),
-          ),
-          const SizedBox(height: 10),
-          _QuickActionButton(
-            label: 'Subscription Plan Manager',
-            icon: HugeIcons.strokeRoundedCrown02,
-            onTap: () => setState(() => _activeSubView = 'subscriptions'),
-          ),
-          const SizedBox(height: 10),
-          _QuickActionButton(
-            label: 'Pusat Tiket & Lapor Bug',
+            label: 'Tiket Sokongan',
             icon: HugeIcons.strokeRoundedCustomerSupport,
-            onTap: () => setState(() => _activeSubView = 'tickets'),
+            onTap: () => _openSubView('tickets'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 9),
           _QuickActionButton(
-            label: 'Lihat Direktori Peniaga',
+            label: 'Direktori Premis',
             icon: HugeIcons.strokeRoundedNote01,
             onTap: () => setState(() {
               _selectedIndex = 1;
@@ -1418,19 +1713,24 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
-  Widget _buildPanel({required String title, required dynamic icon, required Widget child}) {
+  Widget _buildPanel({
+    required String title,
+    required dynamic icon,
+    required Widget child,
+    Widget? trailing,
+  }) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
+      borderRadius: BorderRadius.circular(22),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
         child: Container(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.07),
-            borderRadius: BorderRadius.circular(24),
+            color: Colors.white.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(22),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.15),
-              width: 1.2,
+              color: Colors.white.withValues(alpha: 0.13),
+              width: 1.1,
             ),
             boxShadow: [
               BoxShadow(
@@ -1451,21 +1751,30 @@ class _DashboardState extends State<Dashboard> {
                       color: const Color(0xFF6C63FF).withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: HugeIcon(icon: icon, color: const Color(0xFF6C63FF), size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.2,
+                    child: HugeIcon(
+                      icon: icon,
+                      color: const Color(0xFF6C63FF),
+                      size: 18,
                     ),
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ),
+                  if (trailing != null) trailing,
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
               child,
             ],
           ),
@@ -1473,7 +1782,6 @@ class _DashboardState extends State<Dashboard> {
       ),
     );
   }
-
 
   // ---------------------------------------------------------------------------
   // Top bar actions
@@ -1489,13 +1797,54 @@ class _DashboardState extends State<Dashboard> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const EnvSwitcherBadge(),
+            if (_selectedIndex == 0 && _activeSubView == null) ...[
+              const SizedBox(width: 8),
+              Tooltip(
+                message: 'Muat semula data ringkasan',
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _refreshingOverview ? null : _refreshOverview,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.09),
+                        ),
+                      ),
+                      child: Center(
+                        child: _refreshingOverview
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Color(0xFF6C63FF),
+                                ),
+                              )
+                            : const HugeIcon(
+                                icon: HugeIcons.strokeRoundedRefresh,
+                                color: Colors.white70,
+                                size: 18,
+                                strokeWidth: 2.1,
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(width: 8),
             Tooltip(
-              message: 'Tiket & Laporan Bug',
+              message: 'Tiket Sokongan',
               child: Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  onTap: () => setState(() => _activeSubView = 'tickets'),
+                  onTap: () => _openSubView('tickets'),
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
                     width: 40,
@@ -1521,11 +1870,11 @@ class _DashboardState extends State<Dashboard> {
             ),
             const SizedBox(width: 8),
             Tooltip(
-              message: 'Pustaka Muzik Feed (Upload MP3)',
+              message: 'Pustaka Muzik Feed',
               child: Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  onTap: () => setState(() => _activeSubView = 'music'),
+                  onTap: () => _openSubView('music'),
                   borderRadius: BorderRadius.circular(12),
                   child: Container(
                     width: 40,
@@ -1551,9 +1900,7 @@ class _DashboardState extends State<Dashboard> {
             ),
             const SizedBox(width: 8),
             Tooltip(
-              message: isSignedIn
-                  ? 'Profil & Tetapan'
-                  : 'Log Masuk / Tetapan',
+              message: isSignedIn ? 'Profil dan Tetapan' : 'Log Masuk',
               child: InkWell(
                 onTap: () => setState(() {
                   _selectedIndex = 4;
@@ -1565,7 +1912,8 @@ class _DashboardState extends State<Dashboard> {
                   children: [
                     CircleAvatar(
                       radius: 19,
-                      backgroundColor: const Color(0xFF6C63FF).withValues(alpha: 0.25),
+                      backgroundColor:
+                          const Color(0xFF6C63FF).withValues(alpha: 0.25),
                       child: const HugeIcon(
                         icon: HugeIcons.strokeRoundedUser,
                         color: Color(0xFF9C96FF),
@@ -1603,7 +1951,7 @@ class _DashboardState extends State<Dashboard> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Logo Expand Button (Gemini Style: Hover logo -> Expand icon)
+// Logo Expand Button (Hover logo -> Expand icon)
 // ─────────────────────────────────────────────────────────────────────────────
 class _LogoExpandButton extends StatefulWidget {
   final String brandName;
@@ -1624,7 +1972,7 @@ class _LogoExpandButtonState extends State<_LogoExpandButton> {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: _isHovered ? 'Expand sidebar' : widget.brandName,
+      message: _isHovered ? 'Kembangkan bar sisi' : widget.brandName,
       waitDuration: const Duration(milliseconds: 300),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -1706,7 +2054,7 @@ class _LogoExpandButtonState extends State<_LogoExpandButton> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Collapse Button (Gemini Style: Top right icon button to collapse sidebar)
+// Collapse Sidebar Button
 // ─────────────────────────────────────────────────────────────────────────────
 class _CollapseSidebarButton extends StatefulWidget {
   final VoidCallback onTap;
@@ -1723,7 +2071,7 @@ class _CollapseSidebarButtonState extends State<_CollapseSidebarButton> {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: 'Collapse sidebar',
+      message: 'Kecilkan bar sisi',
       waitDuration: const Duration(milliseconds: 300),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -1764,7 +2112,7 @@ class _CollapseSidebarButtonState extends State<_CollapseSidebarButton> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Sidebar Nav Item (Dual Mode: Icon + Text in Expand, Icon Only in Shrink)
+// Sidebar Nav Item
 // ─────────────────────────────────────────────────────────────────────────────
 class _SidebarNavItem extends StatelessWidget {
   final dynamic icon;
@@ -1827,8 +2175,10 @@ class _SidebarNavItem extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        margin: EdgeInsets.symmetric(horizontal: 12, vertical: isCompactHeight ? 1.5 : 3),
-        padding: EdgeInsets.symmetric(horizontal: 14, vertical: isCompactHeight ? 7 : 11),
+        margin: EdgeInsets.symmetric(
+            horizontal: 12, vertical: isCompactHeight ? 1.5 : 3),
+        padding: EdgeInsets.symmetric(
+            horizontal: 14, vertical: isCompactHeight ? 7 : 11),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           color: selected
@@ -1886,22 +2236,46 @@ class _QuickActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          color: Colors.white.withValues(alpha: 0.06),
-          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            HugeIcon(icon: icon, color: const Color(0xFF6C63FF), size: 18, strokeWidth: 2.1),
-            const SizedBox(width: 10),
-            Text(label, style: const TextStyle(color: Colors.white, fontSize: 14)),
-          ],
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: Colors.white.withValues(alpha: 0.06),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          ),
+          child: Row(
+            children: [
+              HugeIcon(
+                icon: icon,
+                color: const Color(0xFF6C63FF),
+                size: 18,
+                strokeWidth: 2.1,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              HugeIcon(
+                icon: HugeIcons.strokeRoundedArrowRight01,
+                color: Colors.white38,
+                size: 15,
+              ),
+            ],
+          ),
         ),
       ),
     );

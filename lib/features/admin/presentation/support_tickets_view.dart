@@ -6,12 +6,21 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/router/app_router.dart';
 import '../../../core/services/admin_env_service.dart';
 import '../../../widgets/glass_toast.dart';
+import '../../../widgets/ngam_network_image.dart';
+import '../data/role_verification_service.dart';
 
 class SupportTicketsView extends StatefulWidget {
   final VoidCallback? onBack;
-  const SupportTicketsView({super.key, this.onBack});
+  final bool standalone;
+
+  const SupportTicketsView({
+    super.key,
+    this.onBack,
+    this.standalone = false,
+  });
 
   @override
   State<SupportTicketsView> createState() => _SupportTicketsViewState();
@@ -32,6 +41,21 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
   String? _authError;
   int _streamEpoch = 0;
   List<Map<String, dynamic>>? _manualRows;
+
+  String? _cachedStreamKey;
+  Stream<List<Map<String, dynamic>>>? _cachedTicketsStream;
+
+  Stream<List<Map<String, dynamic>>> _ticketsStreamFor(String userId) {
+    final key = '${userId}_$_streamEpoch';
+    if (_cachedStreamKey != key || _cachedTicketsStream == null) {
+      _cachedStreamKey = key;
+      _cachedTicketsStream = _client
+          .from('support_tickets')
+          .stream(primaryKey: ['id'])
+          .order('created_at', ascending: false);
+    }
+    return _cachedTicketsStream!;
+  }
 
   @override
   void dispose() {
@@ -56,6 +80,27 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
 
     try {
       await _client.auth.signInWithPassword(email: email, password: password);
+
+      final isAdmin =
+          await RoleVerificationService(client: _client).isSuperAdmin();
+      if (!isAdmin) {
+        resetSuperAdminGuardCache();
+        await _client.auth.signOut();
+        if (!mounted) return;
+        setState(() {
+          _signingIn = false;
+          _authError =
+              'Akses ditolak: Akaun ini tidak mempunyai peranan super_admin.';
+        });
+        return;
+      }
+
+      // Pre-authenticate secondary environment in background after role check
+      AdminEnvService.instance.preAuthenticateOtherEnvWithPassword(
+        email: email,
+        password: password,
+      );
+
       if (!mounted) return;
       _passwordCtrl.clear();
       setState(() {
@@ -134,7 +179,18 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
             children: [
               Center(
                 child: InteractiveViewer(
-                  child: Image.network(url, fit: BoxFit.contain),
+                  child: NgamNetworkImage(
+                    imageUrl: url,
+                    cacheWidth: 1080,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_) => const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Gagal memuatkan gambar lampiran.',
+                        style: TextStyle(color: Colors.white70),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               Positioned(
@@ -142,7 +198,11 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
                 right: 20,
                 child: IconButton(
                   onPressed: () => Navigator.pop(ctx),
-                  icon: const Icon(Icons.close_rounded, color: Colors.white, size: 28),
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedCancel01,
+                    color: Colors.white,
+                    size: 26,
+                  ),
                 ),
               ),
             ],
@@ -275,7 +335,11 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
                           const Spacer(),
                           IconButton(
                             onPressed: saving ? null : () => Navigator.pop(dialogCtx),
-                            icon: const Icon(Icons.close_rounded, color: Colors.white54),
+                            icon: const HugeIcon(
+                              icon: HugeIcons.strokeRoundedCancel01,
+                              color: Colors.white54,
+                              size: 20,
+                            ),
                           ),
                         ],
                       ),
@@ -319,7 +383,7 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
                             ],
                             const Divider(color: Colors.white10, height: 14),
                             _metaRow(
-                              'Kategori / Keutamaan',
+                              'Kategori · Keutamaan',
                               '${_categoryLabel(ticket['category']?.toString() ?? 'bug')} • ${_priorityLabel(ticket['priority']?.toString() ?? 'normal')}',
                             ),
                             if ((ticket['device_info']?.toString() ?? '').isNotEmpty) ...[
@@ -354,11 +418,23 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
                                 onTap: () => _openImageLightbox(url),
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(12),
-                                  child: Image.network(
-                                    url,
+                                  child: NgamNetworkImage(
+                                    imageUrl: url,
                                     width: 88,
                                     height: 88,
+                                    cacheWidth: 240,
                                     fit: BoxFit.cover,
+                                    errorBuilder: (_) => Container(
+                                      width: 88,
+                                      height: 88,
+                                      color: Colors.white10,
+                                      alignment: Alignment.center,
+                                      child: const HugeIcon(
+                                        icon: HugeIcons.strokeRoundedImage01,
+                                        color: Colors.white38,
+                                        size: 20,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               );
@@ -627,10 +703,7 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
 
           return StreamBuilder<List<Map<String, dynamic>>>(
             key: ValueKey('tickets_${currentUser.id}_$_streamEpoch'),
-            stream: _client
-                .from('support_tickets')
-                .stream(primaryKey: ['id'])
-                .order('created_at', ascending: false),
+            stream: _ticketsStreamFor(currentUser.id),
             builder: (context, snapshot) {
               final rows =
                   snapshot.data ?? _manualRows ?? const <Map<String, dynamic>>[];
@@ -703,7 +776,6 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
   }
 
   Widget _buildTopContextBar({required bool isSignedIn}) {
-    final bool isEmbedded = widget.onBack != null;
     final Color statusColor =
         isSignedIn ? const Color(0xFF10B981) : const Color(0xFFF59E0B);
 
@@ -729,14 +801,16 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
           ),
           child: Row(
             children: [
-              if (!isEmbedded && Navigator.canPop(context)) ...[
+              if (widget.standalone &&
+                  (widget.onBack != null || Navigator.canPop(context))) ...[
                 IconButton(
-                  icon: const Icon(
-                    Icons.arrow_back_ios_new_rounded,
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowLeft01,
                     color: Colors.white,
-                    size: 18,
+                    size: 19,
                   ),
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed:
+                      widget.onBack ?? () => Navigator.of(context).pop(),
                 ),
                 const SizedBox(width: 4),
               ],
@@ -1026,7 +1100,14 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
                 decoration: InputDecoration(
                   hintText: 'E-mel Super Admin',
                   hintStyle: const TextStyle(color: Colors.white38, fontSize: 13.5),
-                  prefixIcon: const Icon(Icons.email_outlined, color: Colors.white54, size: 19),
+                  prefixIcon: const Padding(
+                    padding: EdgeInsets.all(13),
+                    child: HugeIcon(
+                      icon: HugeIcons.strokeRoundedMail01,
+                      color: Colors.white54,
+                      size: 18,
+                    ),
+                  ),
                   filled: true,
                   fillColor: Colors.white.withValues(alpha: 0.05),
                   contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
@@ -1053,14 +1134,21 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
                 decoration: InputDecoration(
                   hintText: 'Kata Laluan',
                   hintStyle: const TextStyle(color: Colors.white38, fontSize: 13.5),
-                  prefixIcon: const Icon(Icons.lock_outline_rounded, color: Colors.white54, size: 19),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
+                  prefixIcon: const Padding(
+                    padding: EdgeInsets.all(13),
+                    child: HugeIcon(
+                      icon: HugeIcons.strokeRoundedLockKey,
                       color: Colors.white54,
-                      size: 19,
+                      size: 18,
+                    ),
+                  ),
+                  suffixIcon: IconButton(
+                    icon: HugeIcon(
+                      icon: _obscurePassword
+                          ? HugeIcons.strokeRoundedViewOffSlash
+                          : HugeIcons.strokeRoundedView,
+                      color: Colors.white54,
+                      size: 18,
                     ),
                     onPressed: () =>
                         setState(() => _obscurePassword = !_obscurePassword),
@@ -1120,13 +1208,13 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
                             color: Colors.white,
                           ),
                         )
-                      : const Icon(
-                          Icons.login_rounded,
+                      : const HugeIcon(
+                          icon: HugeIcons.strokeRoundedLogin02,
                           color: Colors.white,
                           size: 18,
                         ),
                   label: Text(
-                    _signingIn ? 'Mengesahkan...' : 'Log Masuk & Muat Tiket',
+                    _signingIn ? 'Mengesahkan...' : 'Log Masuk dan Muat Tiket',
                     style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                   ),
                 ),
@@ -1157,7 +1245,11 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
       ),
       child: Column(
         children: [
-          const Icon(Icons.gpp_maybe_rounded, color: Colors.redAccent, size: 38),
+          const HugeIcon(
+            icon: HugeIcons.strokeRoundedShield01,
+            color: Colors.redAccent,
+            size: 38,
+          ),
           const SizedBox(height: 12),
           Text(
             title,
@@ -1195,7 +1287,8 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
               Expanded(
                 child: ElevatedButton(
                   onPressed: () async {
-                    await _client.auth.signOut();
+                    resetSuperAdminGuardCache();
+                    await AdminEnvService.instance.signOutAll();
                     if (mounted) {
                       context.go('/login');
                     }
@@ -1232,7 +1325,11 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.search_rounded, color: Colors.white54, size: 19),
+              const HugeIcon(
+                icon: HugeIcons.strokeRoundedSearch01,
+                color: Colors.white54,
+                size: 18,
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: TextField(
@@ -1260,10 +1357,10 @@ class _SupportTicketsViewState extends State<SupportTicketsView> {
               ),
               if (_searchQuery.isNotEmpty)
                 IconButton(
-                  icon: const Icon(
-                    Icons.close_rounded,
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedCancel01,
                     color: Colors.white54,
-                    size: 18,
+                    size: 17,
                   ),
                   onPressed: () {
                     _searchCtrl.clear();

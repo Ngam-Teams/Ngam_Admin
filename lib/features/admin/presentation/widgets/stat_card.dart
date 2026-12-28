@@ -1,8 +1,6 @@
 // =============================================================================
 // StatCard
-// Frosted-glass statistic card for MRR / business metrics.
-// Uses LiquidGlassWidgets for an Apple-like translucent glass effect
-// and incorporates micro-interactions on hover.
+// Frosted-glass statistic card for platform metrics with overflow safety.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -15,6 +13,7 @@ class StatCard extends StatefulWidget {
   final String? subtitle;
   final dynamic icon;
   final Color accentColor;
+  final Color? badgeColor;
 
   const StatCard({
     super.key,
@@ -22,7 +21,8 @@ class StatCard extends StatefulWidget {
     required this.value,
     this.subtitle,
     required this.icon,
-    this.accentColor = const Color(0xFF42A5F5), // Default to Rezrv blue
+    this.accentColor = const Color(0xFF42A5F5),
+    this.badgeColor,
   });
 
   @override
@@ -34,20 +34,22 @@ class _StatCardState extends State<StatCard> {
 
   @override
   Widget build(BuildContext context) {
+    final pillColor = widget.badgeColor ?? widget.accentColor;
+
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedScale(
-        scale: _isHovered ? 1.02 : 1.0,
+        scale: _isHovered ? 1.015 : 1.0,
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
         child: GlassContainer(
           useOwnLayer: true,
           quality: GlassQuality.standard,
-          shape: const LiquidRoundedSuperellipse(borderRadius: 24.0),
+          shape: const LiquidRoundedSuperellipse(borderRadius: 22.0),
           settings: const LiquidGlassSettings(
             thickness: 0.1,
-            blur: 15.0,
+            blur: 14.0,
             refractiveIndex: 1.0,
             glassColor: Colors.transparent,
             lightAngle: 45.0,
@@ -58,109 +60,104 @@ class _StatCardState extends State<StatCard> {
           ),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: Colors.white.withValues(alpha: _isHovered ? 0.08 : 0.05),
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(22),
               border: Border.all(
                 color: _isHovered
-                    ? widget.accentColor.withValues(alpha: 0.4)
-                    : Colors.white.withValues(alpha: 0.15),
-                width: 1.2,
+                    ? widget.accentColor.withValues(alpha: 0.45)
+                    : Colors.white.withValues(alpha: 0.12),
+                width: 1.1,
               ),
               boxShadow: [
                 BoxShadow(
                   color: widget.accentColor.withValues(
-                    alpha: _isHovered ? 0.15 : 0.0,
+                    alpha: _isHovered ? 0.14 : 0.0,
                   ),
-                  blurRadius: _isHovered ? 24 : 16,
-                  offset: Offset(0, _isHovered ? 12 : 8),
+                  blurRadius: _isHovered ? 22 : 14,
+                  offset: Offset(0, _isHovered ? 10 : 6),
                 ),
               ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top row with Icon and optional pill/delta
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: widget.accentColor.withValues(alpha: 0.18),
-                        shape: BoxShape.circle,
+                        color: widget.accentColor.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(13),
                         border: Border.all(
-                          color: widget.accentColor.withValues(alpha: 0.3),
+                          color: widget.accentColor.withValues(alpha: 0.30),
                         ),
                       ),
                       child: HugeIcon(
                         icon: widget.icon,
                         color: widget.accentColor,
-                        size: 24,
+                        size: 21,
                         strokeWidth: 2.1,
                       ),
                     ),
-                    if (widget.subtitle != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.greenAccent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.greenAccent.withValues(alpha: 0.25),
+                    if (widget.subtitle != null &&
+                        widget.subtitle!.trim().isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: pillColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: pillColor.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Text(
+                            widget.subtitle!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: pillColor,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.arrow_upward_rounded,
-                              color: Colors.greenAccent,
-                              size: 14,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              widget.subtitle!,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.greenAccent.withValues(
-                                  alpha: 0.9,
-                                ),
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
+                    ],
                   ],
                 ),
-                const SizedBox(height: 20),
-
-                // Main Label
+                const SizedBox(height: 16),
                 Text(
                   widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 13,
                     color: Colors.white.withValues(alpha: 0.65),
                     fontWeight: FontWeight.w600,
-                    letterSpacing: 0.5,
+                    letterSpacing: 0.2,
                   ),
                 ),
                 const SizedBox(height: 6),
-
-                // Large Value
-                Text(
-                  widget.value,
-                  style: const TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    letterSpacing: -1.0,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    widget.value,
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: -0.8,
+                    ),
                   ),
                 ),
               ],

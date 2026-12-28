@@ -1,8 +1,16 @@
-// ignore_for_file: avoid_web_libraries_in_flutter, deprecated_member_use
-import 'dart:js' as js;
+// =============================================================================
+// pwa_reloader_web.dart
+// Web/WASM implementation — invokes window.ngamReloadPwa via dart:js_interop
+// so `flutter build web --release --wasm` compiles cleanly without `dart:js`.
+// =============================================================================
+
+import 'dart:js_interop';
+
+@JS('ngamReloadPwa')
+external void _ngamReloadPwa(JSString versionTag);
 
 void reloadWebPwaImpl([String? versionTag]) {
   try {
-    js.context.callMethod('ngamReloadPwa', [versionTag ?? '']);
+    _ngamReloadPwa((versionTag ?? '').toJS);
   } catch (_) {}
 }

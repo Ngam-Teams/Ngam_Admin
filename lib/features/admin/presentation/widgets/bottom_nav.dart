@@ -67,31 +67,32 @@ class _BottomNavState extends State<BottomNav> {
                 child: GlassContainer(
                   useOwnLayer: true,
                   quality: GlassQuality.standard,
-                  shape: LiquidRoundedSuperellipse(borderRadius: 50.0),
+                  shape: const LiquidRoundedSuperellipse(borderRadius: 50.0),
                   settings: LiquidGlassSettings(
                     thickness: 0.1,
-                    blur: 2.0, // Kasi rupa jernih gila
-                    refractiveIndex: 1.0,
-                    glassColor: Colors.transparent,
-                    lightAngle: 45.0,
-                    lightIntensity: isDark ? 0.1 : 0.2,
-                    ambientStrength: 1.0,
+                    blur: 2.0,
+                    glassColor: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : Colors.white.withValues(alpha: 0.15),
+                    lightIntensity: isDark ? 0.3 : 1.0,
+                    ambientStrength: isDark ? 0.15 : 0.4,
                     saturation: 1.0,
-                    chromaticAberration: 0.0,
                   ),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(50),
+                      borderRadius: BorderRadius.circular(50.0),
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: isDark ? 0.15 : 0.4),
-                        width: 1.0,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.15)
+                            : Colors.white.withValues(alpha: 0.4),
+                        width: 0.8,
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.05),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
+                          color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
+                          blurRadius: 24,
+                          offset: const Offset(0, 8),
                         ),
                       ],
                     ),

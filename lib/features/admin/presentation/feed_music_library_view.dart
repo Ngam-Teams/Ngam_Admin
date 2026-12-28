@@ -9,14 +9,21 @@ import 'package:video_player/video_player.dart';
 import '../../../core/services/admin_env_service.dart';
 import '../../../core/services/r2_storage_service.dart';
 import '../../../core/utils/mp3_metadata_parser.dart';
+import '../../../widgets/glass_toast.dart';
+import '../../../widgets/ngam_network_image.dart';
 
 /// Admin view to manage royalty-free Feed Music Library (`public.feed_music_tracks`).
 /// Features direct Cloudflare R2 MP3 upload, automatic audio duration detection,
 /// live waveform preview/trimmer, search, active toggle, edit, and delete.
 class FeedMusicLibraryView extends StatefulWidget {
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
+  final bool standalone;
 
-  const FeedMusicLibraryView({super.key, required this.onBack});
+  const FeedMusicLibraryView({
+    super.key,
+    this.onBack,
+    this.standalone = false,
+  });
 
   @override
   State<FeedMusicLibraryView> createState() => _FeedMusicLibraryViewState();
@@ -30,6 +37,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
 
   bool _loading = true;
   bool _saving = false;
+  String? _error;
   String _searchQuery = '';
   List<Map<String, dynamic>> _tracks = [];
 
@@ -125,12 +133,20 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
           _playingRowId = null;
           _loadingRowPreview = false;
         });
+        showGlassToast(
+          context,
+          'Gagal memainkan pratonton audio.',
+          isError: true,
+        );
       }
     }
   }
 
   Future<void> _loadTracks() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final rows = await _db
           .from('feed_music_tracks')
@@ -147,10 +163,10 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _loading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal memuatkan lagu: $e')),
-        );
+        setState(() {
+          _loading = false;
+          _error = 'Gagal memuatkan pustaka lagu: $e';
+        });
       }
     }
   }
@@ -293,13 +309,13 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                   .clamp(0.2, 1.0),
             );
             final endSec = math.min(detectedTotalSec, clipStartSec + clipDurSec);
-            final presets = <int>[
+            final presets = <int>{
               if (detectedTotalSec >= 15) 15,
               if (detectedTotalSec >= 30) 30,
               if (detectedTotalSec >= 45) 45,
               if (detectedTotalSec >= 60) 60,
               detectedTotalSec,
-            ].toSet().toList()
+            }.toList()
               ..sort();
 
             return AlertDialog(
@@ -485,12 +501,12 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                                                 color: Colors.white,
                                               ),
                                             )
-                                          : Icon(
-                                              dlgPlaying
-                                                  ? Icons.pause_rounded
-                                                  : Icons.play_arrow_rounded,
+                                          : HugeIcon(
+                                              icon: dlgPlaying
+                                                  ? HugeIcons.strokeRoundedPause
+                                                  : HugeIcons.strokeRoundedPlay,
                                               color: Colors.white,
-                                              size: 20,
+                                              size: 18,
                                             ),
                                     ),
                                   ),
@@ -668,7 +684,7 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                       _field(coverCtrl, 'URL Gambar Kulit (pilihan)'),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
-                        value: mood,
+                        initialValue: mood,
                         dropdownColor: const Color(0xFF1C2233),
                         style: const TextStyle(color: Colors.white, fontSize: 13),
                         decoration: InputDecoration(
@@ -749,10 +765,16 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
           });
         }
         await _loadTracks();
+        if (mounted) {
+          showGlassToast(
+            context,
+            isEdit ? 'Lagu berjaya dikemas kini.' : 'Lagu baru berjaya disimpan.',
+            type: GlassToastType.success,
+          );
+        }
       } catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('Ralat: $e')));
+          showGlassToast(context, 'Ralat menyimpan lagu: $e', isError: true);
         }
       } finally {
         if (mounted) setState(() => _saving = false);
@@ -782,18 +804,81 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
   Future<void> _toggleActive(Map<String, dynamic> row) async {
     final id = row['id'].toString();
     final next = !(row['is_active'] == true);
-    await _db.from('feed_music_tracks').update({'is_active': next}).eq('id', id);
-    await _loadTracks();
+    try {
+      await _db
+          .from('feed_music_tracks')
+          .update({'is_active': next}).eq('id', id);
+      if (mounted) {
+        showGlassToast(
+          context,
+          next ? 'Trek diaktifkan pada Ngam Feed.' : 'Trek dinyahaktifkan.',
+          type: GlassToastType.success,
+        );
+      }
+      await _loadTracks();
+    } catch (e) {
+      if (mounted) {
+        showGlassToast(context, 'Gagal menukar status trek: $e', isError: true);
+      }
+    }
   }
 
   Future<void> _deleteTrack(Map<String, dynamic> row) async {
+    final title = (row['title'] ?? 'Lagu ini').toString();
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF141827),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Padam Lagu Feed?',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          'Adakah anda pasti mahu memadam "$title" daripada pustaka muzik Feed?',
+          style: const TextStyle(color: Colors.white70, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal', style: TextStyle(color: Colors.white54)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Padam'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
     final id = row['id'].toString();
-    if (_playingRowId == id) {
-      await _stopListPreview();
-      if (mounted) setState(() => _playingRowId = null);
+    try {
+      if (_playingRowId == id) {
+        await _stopListPreview();
+        if (mounted) setState(() => _playingRowId = null);
+      }
+      await _db.from('feed_music_tracks').delete().eq('id', id);
+      if (mounted) {
+        showGlassToast(
+          context,
+          'Lagu "$title" telah dipadam.',
+          type: GlassToastType.warning,
+        );
+      }
+      await _loadTracks();
+    } catch (e) {
+      if (mounted) {
+        showGlassToast(context, 'Gagal memadam lagu: $e', isError: true);
+      }
     }
-    await _db.from('feed_music_tracks').delete().eq('id', id);
-    await _loadTracks();
   }
 
   @override
@@ -810,9 +895,38 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Clean single-row toolbar (no duplicate back button!)
+        if (widget.standalone)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 8, 8),
+            child: Row(
+              children: [
+                if (widget.onBack != null || Navigator.canPop(context))
+                  IconButton(
+                    icon: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedArrowLeft01,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                    onPressed:
+                        widget.onBack ?? () => Navigator.of(context).pop(),
+                  ),
+                const Expanded(
+                  child: Text(
+                    'Pustaka Muzik Feed',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        // Clean single-row toolbar
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          padding: const EdgeInsets.fromLTRB(0, 6, 0, 12),
           child: Row(
             children: [
               Expanded(
@@ -821,12 +935,21 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                   onChanged: (v) => setState(() => _searchQuery = v),
                   style: const TextStyle(color: Colors.white, fontSize: 13),
                   decoration: InputDecoration(
-                    hintText: 'Cari lagu atau mood...',
-                    hintStyle: const TextStyle(color: Colors.white38, fontSize: 12.5),
-                    prefixIcon: const Icon(Icons.search_rounded, color: Colors.white54, size: 18),
+                    hintText: 'Cari lagu, artis atau mood...',
+                    hintStyle:
+                        const TextStyle(color: Colors.white38, fontSize: 12.5),
+                    prefixIcon: const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedSearch01,
+                        color: Colors.white54,
+                        size: 17,
+                      ),
+                    ),
                     filled: true,
                     fillColor: Colors.white.withValues(alpha: 0.06),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide.none,
@@ -834,7 +957,32 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              Tooltip(
+                message: 'Muat semula senarai lagu',
+                child: InkWell(
+                  onTap: _loading ? null : _loadTracks,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.12)),
+                    ),
+                    child: const Center(
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedRefresh,
+                        color: Colors.white70,
+                        size: 18,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               ElevatedButton.icon(
                 onPressed: _saving ? null : () => _showTrackDialog(),
                 icon: const HugeIcon(
@@ -849,8 +997,10 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _accent,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
                 ),
               ),
             ],
@@ -860,178 +1010,257 @@ class _FeedMusicLibraryViewState extends State<FeedMusicLibraryView> {
         Expanded(
           child: _loading
               ? const Center(child: CircularProgressIndicator(color: _accent))
-              : visible.isEmpty
+              : _error != null
                   ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
+                      child: Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                              color: Colors.redAccent.withValues(alpha: 0.35)),
+                        ),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const HugeIcon(
-                              icon: HugeIcons.strokeRoundedMusicNote03,
-                              color: _accent,
-                              size: 48,
+                            Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.redAccent,
+                                fontSize: 13,
+                              ),
                             ),
                             const SizedBox(height: 12),
-                            Text(
-                              _tracks.isEmpty
-                                  ? 'Belum ada lagu dalam pustaka Feed.'
-                                  : 'Tiada lagu sepadan dengan carian.',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            const Text(
-                              'Muat naik fail MP3 terus ke Cloudflare R2 dan pilih bahagian lagu secara visual.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.white60, fontSize: 12.5),
-                            ),
-                            const SizedBox(height: 18),
                             ElevatedButton.icon(
-                              onPressed: _saving ? null : () => _showTrackDialog(),
+                              onPressed: _loadTracks,
                               icon: const HugeIcon(
-                                icon: HugeIcons.strokeRoundedUpload01,
+                                icon: HugeIcons.strokeRoundedRefresh,
                                 color: Colors.white,
-                                size: 18,
+                                size: 16,
                               ),
-                              label: const Text(
-                                'Upload Lagu MP3 (R2)',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _accent,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 22,
-                                  vertical: 14,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                              ),
+                              label: const Text('Cuba Semula'),
                             ),
                           ],
                         ),
                       ),
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
-                      itemCount: visible.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) {
-                        final row = visible[i];
-                        final id = row['id'].toString();
-                        final active = row['is_active'] == true;
-                        final isPlaying = _playingRowId == id;
-                        final startSec =
-                            (row['clip_start_seconds'] as num?)?.toInt() ?? 0;
-                        final durSec =
-                            (row['duration_seconds'] as num?)?.toInt() ?? 30;
-                        return Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF141824),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: isPlaying
-                                  ? _accent.withValues(alpha: 0.6)
-                                  : Colors.white.withValues(alpha: 0.08),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              GestureDetector(
-                                onTap: () => _toggleListPreview(row),
-                                child: Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(12),
-                                    gradient: const LinearGradient(
-                                      colors: [_accent, Color(0xFF7C3AED)],
+                  : visible.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const HugeIcon(
+                                  icon: HugeIcons.strokeRoundedMusicNote03,
+                                  color: _accent,
+                                  size: 48,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _tracks.isEmpty
+                                      ? 'Belum ada lagu dalam pustaka Feed.'
+                                      : 'Tiada lagu sepadan dengan carian.',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'Muat naik fail MP3 terus ke Cloudflare R2 dan pilih bahagian lagu secara visual.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: Colors.white60, fontSize: 12.5),
+                                ),
+                                const SizedBox(height: 18),
+                                ElevatedButton.icon(
+                                  onPressed:
+                                      _saving ? null : () => _showTrackDialog(),
+                                  icon: const HugeIcon(
+                                    icon: HugeIcons.strokeRoundedUpload01,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Upload Lagu MP3 (R2)',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
                                     ),
                                   ),
-                                  alignment: Alignment.center,
-                                  child: isPlaying && _loadingRowPreview
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : Icon(
-                                          isPlaying
-                                              ? Icons.pause_rounded
-                                              : Icons.play_arrow_rounded,
-                                          color: Colors.white,
-                                          size: 24,
-                                        ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: _accent,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 22,
+                                      vertical: 14,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                              ],
+                            ),
+                          ),
+                        )
+                      : RefreshIndicator(
+                          color: _accent,
+                          backgroundColor: const Color(0xFF141824),
+                          onRefresh: _loadTracks,
+                          child: ListView.separated(
+                            padding: const EdgeInsets.only(top: 4, bottom: 120),
+                            itemCount: visible.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, i) {
+                              final row = visible[i];
+                              final id = row['id'].toString();
+                              final active = row['is_active'] == true;
+                              final isPlaying = _playingRowId == id;
+                              final startSec =
+                                  (row['clip_start_seconds'] as num?)?.toInt() ??
+                                      0;
+                              final durSec =
+                                  (row['duration_seconds'] as num?)?.toInt() ??
+                                      30;
+                              final coverUrl =
+                                  (row['cover_url'] ?? '').toString().trim();
+
+                              return Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF141824),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: isPlaying
+                                        ? _accent.withValues(alpha: 0.6)
+                                        : Colors.white.withValues(alpha: 0.08),
+                                  ),
+                                ),
+                                child: Row(
                                   children: [
-                                    Text(
-                                      (row['title'] ?? '').toString(),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w700,
+                                    GestureDetector(
+                                      onTap: () => _toggleListPreview(row),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: SizedBox(
+                                          width: 46,
+                                          height: 46,
+                                          child: Stack(
+                                            fit: StackFit.expand,
+                                            children: [
+                                              Container(
+                                                decoration: const BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    colors: [
+                                                      _accent,
+                                                      Color(0xFF7C3AED),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                              if (coverUrl.isNotEmpty)
+                                                NgamNetworkImage(
+                                                  imageUrl: coverUrl,
+                                                  width: 46,
+                                                  height: 46,
+                                                  cacheWidth: 160,
+                                                  fit: BoxFit.cover,
+                                                ),
+                                              Container(
+                                                color: Colors.black
+                                                    .withValues(alpha: 0.35),
+                                                alignment: Alignment.center,
+                                                child: isPlaying &&
+                                                        _loadingRowPreview
+                                                    ? const SizedBox(
+                                                        width: 18,
+                                                        height: 18,
+                                                        child:
+                                                            CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                          color: Colors.white,
+                                                        ),
+                                                      )
+                                                    : HugeIcon(
+                                                        icon: isPlaying
+                                                            ? HugeIcons
+                                                                .strokeRoundedPause
+                                                            : HugeIcons
+                                                                .strokeRoundedPlay,
+                                                        color: Colors.white,
+                                                        size: 20,
+                                                      ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      '${row['artist'] ?? 'Ngam Audio'} · ${row['mood'] ?? 'trending'} · ${_fmtSec(startSec)}–${_fmtSec(startSec + durSec)} (${durSec}s)',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white60,
-                                        fontSize: 11.5,
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            (row['title'] ?? '').toString(),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            '${row['artist'] ?? 'Ngam Audio'} · ${row['mood'] ?? 'trending'} · ${_fmtSec(startSec)}–${_fmtSec(startSec + durSec)} (${durSec}s)',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white60,
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                        ],
                                       ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Sunting',
+                                      icon: const HugeIcon(
+                                        icon:
+                                            HugeIcons.strokeRoundedPencilEdit02,
+                                        color: Color(0xFF38BDF8),
+                                        size: 18,
+                                      ),
+                                      onPressed: () =>
+                                          _showTrackDialog(existing: row),
+                                    ),
+                                    Switch(
+                                      value: active,
+                                      activeThumbColor: _accent,
+                                      onChanged: (_) => _toggleActive(row),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Padam',
+                                      icon: const HugeIcon(
+                                        icon: HugeIcons.strokeRoundedDelete02,
+                                        color: Color(0xFFEF4444),
+                                        size: 18,
+                                      ),
+                                      onPressed: () => _deleteTrack(row),
                                     ),
                                   ],
                                 ),
-                              ),
-                              IconButton(
-                                tooltip: 'Sunting',
-                                icon: const HugeIcon(
-                                  icon: HugeIcons.strokeRoundedPencilEdit02,
-                                  color: Color(0xFF38BDF8),
-                                  size: 18,
-                                ),
-                                onPressed: () => _showTrackDialog(existing: row),
-                              ),
-                              Switch(
-                                value: active,
-                                activeColor: _accent,
-                                onChanged: (_) => _toggleActive(row),
-                              ),
-                              IconButton(
-                                tooltip: 'Padam',
-                                icon: const HugeIcon(
-                                  icon: HugeIcons.strokeRoundedDelete02,
-                                  color: Color(0xFFEF4444),
-                                  size: 18,
-                                ),
-                                onPressed: () => _deleteTrack(row),
-                              ),
-                            ],
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
+                        ),
         ),
       ],
     );

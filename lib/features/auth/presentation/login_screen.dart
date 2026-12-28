@@ -77,7 +77,7 @@ class _LoginScreenState extends State<LoginScreen>
 
   String _t(String ms, String en) => _isMs ? ms : en;
 
-  Future<void> _verifySuperAdminAndNavigate() async {
+  Future<bool> _verifySuperAdminAndNavigate() async {
     bool ok = false;
     try {
       ok = await _roleService.isSuperAdmin();
@@ -101,12 +101,13 @@ class _LoginScreenState extends State<LoginScreen>
         });
         context.go('/unauthorized');
       }
-      return;
+      return false;
     }
 
     if (mounted) {
       context.go('/admin');
     }
+    return true;
   }
 
   Future<void> _handleGoogleSignIn() async {
@@ -155,15 +156,17 @@ class _LoginScreenState extends State<LoginScreen>
         email: email,
         password: password,
       );
-      // Silently pre-authenticate the other DB (Staging <-> Production) so
-      // toggling inside the dashboard works immediately without a 2nd login.
-      unawaited(
-        AdminEnvService.instance.preAuthenticateOtherEnvWithPassword(
-          email: email,
-          password: password,
-        ),
-      );
-      await _verifySuperAdminAndNavigate();
+      final verified = await _verifySuperAdminAndNavigate();
+      // Silently pre-authenticate the other DB (Staging <-> Production) ONLY
+      // after super_admin access is confirmed on the active DB.
+      if (verified) {
+        unawaited(
+          AdminEnvService.instance.preAuthenticateOtherEnvWithPassword(
+            email: email,
+            password: password,
+          ),
+        );
+      }
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -262,7 +265,7 @@ class _LoginScreenState extends State<LoginScreen>
               'Sign in to manage the Ngam platform',
             ),
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: GoogleFonts.inter(
               color: palette.textSecondary,
               fontSize: 12.5,
               height: 1.35,
@@ -293,8 +296,8 @@ class _LoginScreenState extends State<LoginScreen>
                         'Log masuk ke DB Staging',
                         'Signing in to Staging DB',
                       ),
-                      style: const TextStyle(
-                        color: Color(0xFFF59E0B),
+                      style: GoogleFonts.inter(
+                        color: const Color(0xFFF59E0B),
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -320,8 +323,8 @@ class _LoginScreenState extends State<LoginScreen>
                     ),
                     child: Text(
                       _t('Production', 'Production'),
-                      style: const TextStyle(
-                        color: Color(0xFF10B981),
+                      style: GoogleFonts.inter(
+                        color: const Color(0xFF10B981),
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                       ),
@@ -356,7 +359,7 @@ class _LoginScreenState extends State<LoginScreen>
                   Expanded(
                     child: Text(
                       _error!,
-                      style: const TextStyle(
+                      style: GoogleFonts.inter(
                         color: NgamAuthPalette.errorRed,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
@@ -370,7 +373,7 @@ class _LoginScreenState extends State<LoginScreen>
 
           Text(
             _t('ALAMAT E-MEL ADMIN', 'ADMIN EMAIL ADDRESS'),
-            style: TextStyle(
+            style: GoogleFonts.inter(
               color: palette.textSecondary,
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -382,7 +385,7 @@ class _LoginScreenState extends State<LoginScreen>
             controller: _emailCtrl,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
-            style: TextStyle(color: palette.textPrimary, fontSize: 14),
+            style: GoogleFonts.inter(color: palette.textPrimary, fontSize: 14),
             decoration: palette.inputDecoration(
               hintText: 'admin@ngam.my',
               prefixIcon: HugeIcons.strokeRoundedMail01,
@@ -395,7 +398,7 @@ class _LoginScreenState extends State<LoginScreen>
 
           Text(
             _t('KATA LALUAN', 'PASSWORD'),
-            style: TextStyle(
+            style: GoogleFonts.inter(
               color: palette.textSecondary,
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -407,7 +410,7 @@ class _LoginScreenState extends State<LoginScreen>
             controller: _passwordCtrl,
             obscureText: _obscurePassword,
             textInputAction: TextInputAction.done,
-            style: TextStyle(color: palette.textPrimary, fontSize: 14),
+            style: GoogleFonts.inter(color: palette.textPrimary, fontSize: 14),
             onFieldSubmitted: (_) => _signIn(),
             decoration: palette.inputDecoration(
               hintText: '••••••••',

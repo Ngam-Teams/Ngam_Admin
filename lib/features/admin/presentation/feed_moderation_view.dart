@@ -1,15 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../../core/services/admin_env_service.dart';
 
-/// Feed Content Moderation panel for Ngam Admin.
-/// Displays all user-submitted feed post reports and dislikes from `feed_post_reports`
-/// and allows admins to Dismiss, Resolve with Note, or Remove/Delete the offending post.
+import '../../../core/services/admin_env_service.dart';
+import '../../../widgets/glass_toast.dart';
+import '../../../widgets/ngam_network_image.dart';
+
+/// Panel Moderasi Kandungan Feed untuk Ngam Admin.
+/// Memaparkan semua laporan & dislike daripada `feed_post_reports`,
+/// mengambil nama pelapor daripada `users` (`user_name`, `user_email`),
+/// dan memadam pos sebenar daripada `feed_posts`.
 class FeedModerationView extends StatefulWidget {
   final VoidCallback? onBack;
+  final bool standalone;
 
-  const FeedModerationView({super.key, this.onBack});
+  const FeedModerationView({
+    super.key,
+    this.onBack,
+    this.standalone = false,
+  });
 
   @override
   State<FeedModerationView> createState() => _FeedModerationViewState();
@@ -20,6 +30,8 @@ class _FeedModerationViewState extends State<FeedModerationView> {
   List<Map<String, dynamic>> _reports = [];
   Map<String, String> _reporterNames = {};
   bool _isLoading = true;
+  bool _isUpdating = false;
+  String? _error;
   String _filter = 'pending'; // pending | report | dislike | done | all
 
   @override
@@ -29,7 +41,12 @@ class _FeedModerationViewState extends State<FeedModerationView> {
   }
 
   Future<void> _loadReports() async {
-    if (mounted) setState(() => _isLoading = true);
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
     try {
       final raw = await _client
           .from('feed_post_reports')
@@ -53,14 +70,20 @@ class _FeedModerationViewState extends State<FeedModerationView> {
         try {
           final pRows = await _client
               .from('users')
-              .select('id, full_name, email')
+              .select('id, user_name, user_email')
               .inFilter('id', reporterIds);
           for (final p in (pRows as List).whereType<Map>()) {
             final id = (p['id'] ?? '').toString();
-            final nm = (p['full_name'] ?? p['email'] ?? 'Pengguna').toString();
+            final rawName = (p['user_name'] ?? '').toString().trim();
+            final rawEmail = (p['user_email'] ?? '').toString().trim();
+            final nm = rawName.isNotEmpty
+                ? rawName
+                : (rawEmail.isNotEmpty ? rawEmail : 'Pengguna');
             if (id.isNotEmpty) names[id] = nm;
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[FeedModerationView] reporter lookup skipped: $e');
+        }
       }
 
       if (mounted) {
@@ -72,7 +95,12 @@ class _FeedModerationViewState extends State<FeedModerationView> {
       }
     } catch (e) {
       debugPrint('[FeedModerationView] load error: $e');
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _error = 'Gagal memuatkan laporan moderasi: $e';
+        });
+      }
     }
   }
 
@@ -96,18 +124,19 @@ class _FeedModerationViewState extends State<FeedModerationView> {
     String? adminNote,
     bool deletePost = false,
   }) async {
+    if (_isUpdating) return;
+    setState(() => _isUpdating = true);
+
     final reportId = (report['id'] ?? '').toString();
     final postId = (report['post_id'] ?? '').toString();
-    final adminId = _client.auth.currentUser?.id;
+    final user = _client.auth.currentUser;
+    final adminId = user?.id;
 
     try {
       if (deletePost && postId.isNotEmpty) {
-        try {
-          await _client.from('posts').delete().eq('id', postId);
-        } catch (e) {
-          debugPrint('[FeedModerationView] delete post error: $e');
-        }
-        // Mark all reports for this post_id as removed
+        await _client.from('feed_posts').delete().eq('id', postId);
+
+        // Tandakan semua laporan berkaitan pos ini sebagai dipadam
         await _client.from('feed_post_reports').update({
           'status': 'removed',
           'admin_note': adminNote ?? 'Pos dipadam oleh Admin',
@@ -124,62 +153,96 @@ class _FeedModerationViewState extends State<FeedModerationView> {
         }).eq('id', reportId);
       }
 
+      // Rekod audit
+      try {
+        await _client.from('audit_logs').insert({
+          'actor_user_id': adminId,
+          'actor_email': user?.email ?? 'super_admin',
+          'actor_role': 'super_admin',
+          'action': deletePost
+              ? 'admin_feed_post_removed'
+              : 'admin_feed_report_$newStatus',
+          'severity': deletePost ? 'warning' : 'info',
+          'target_type': 'feed_post',
+          'target_id': postId.isNotEmpty ? postId : reportId,
+          'description': deletePost
+              ? 'Pos feed dipadam dan laporan diselesaikan'
+              : 'Status laporan feed dikemas kini ($newStatus)',
+        });
+      } catch (_) {}
+
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              deletePost
-                  ? 'Pos telah dipadam & laporan ditanda selesai.'
-                  : 'Status laporan dikemas kini ($newStatus).',
-            ),
-            backgroundColor: deletePost ? Colors.redAccent : Colors.teal,
-          ),
+        showGlassToast(
+          context,
+          deletePost
+              ? 'Pos telah dipadam daripada Ngam Feed dan laporan ditanda selesai.'
+              : 'Status laporan berjaya dikemas kini ($newStatus).',
+          type: deletePost ? GlassToastType.warning : GlassToastType.success,
         );
       }
       await _loadReports();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal mengemas kini laporan: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
+        showGlassToast(
+          context,
+          'Gagal mengemas kini laporan: $e',
+          isError: true,
         );
       }
+    } finally {
+      if (mounted) setState(() => _isUpdating = false);
     }
   }
 
   Future<void> _promptResolveWithNote(Map<String, dynamic> report) async {
-    final ctrl = TextEditingController(text: (report['admin_note'] ?? '').toString());
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF151828),
-        title: const Text('Selesaikan Laporan', style: TextStyle(color: Colors.white)),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            hintText: 'Catatan tindakan admin / amaran (pilihan)...',
-            hintStyle: TextStyle(color: Colors.white38),
-            border: OutlineInputBorder(),
+    final ctrl =
+        TextEditingController(text: (report['admin_note'] ?? '').toString());
+    bool? confirmed;
+    String note = '';
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF141827),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text(
+            'Selesaikan Laporan',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
           ),
+          content: TextField(
+            controller: ctrl,
+            maxLines: 3,
+            style: const TextStyle(color: Colors.white, fontSize: 13.5),
+            decoration: InputDecoration(
+              hintText: 'Catatan tindakan admin atau amaran (pilihan)...',
+              hintStyle: const TextStyle(color: Colors.white38, fontSize: 12.5),
+              filled: true,
+              fillColor: Colors.white.withValues(alpha: 0.05),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child:
+                  const Text('Batal', style: TextStyle(color: Colors.white54)),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Simpan dan Selesai'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Simpan & Selesai'),
-          ),
-        ],
-      ),
-    );
+      );
+      note = ctrl.text.trim();
+    } finally {
+      ctrl.dispose();
+    }
     if (confirmed == true) {
-      await _updateStatus(report, 'resolved', adminNote: ctrl.text.trim());
+      await _updateStatus(report, 'resolved', adminNote: note);
     }
   }
 
@@ -187,21 +250,28 @@ class _FeedModerationViewState extends State<FeedModerationView> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF151828),
-        title: const Text('Padam Pos Feed?', style: TextStyle(color: Colors.white)),
+        backgroundColor: const Color(0xFF141827),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Padam Pos Feed?',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
         content: const Text(
           'Tindakan ini akan memadam pos daripada Ngam Feed secara kekal dan menandakan semua laporan berkaitan sebagai dipadam.',
-          style: TextStyle(color: Colors.white70),
+          style: TextStyle(color: Colors.white70, height: 1.45),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: const Text('Batal', style: TextStyle(color: Colors.white54)),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Padam Pos', style: TextStyle(color: Colors.white)),
+            child: const Text('Padam Pos'),
           ),
         ],
       ),
@@ -213,74 +283,103 @@ class _FeedModerationViewState extends State<FeedModerationView> {
 
   @override
   Widget build(BuildContext context) {
-    final pendingCount = _reports.where((r) => (r['status'] ?? 'pending') == 'pending').length;
-    final reportCount = _reports.where((r) => (r['report_type'] ?? 'report') == 'report').length;
-    final dislikeCount = _reports.where((r) => (r['report_type'] ?? '') == 'dislike').length;
+    final pendingCount =
+        _reports.where((r) => (r['status'] ?? 'pending') == 'pending').length;
+    final reportCount =
+        _reports.where((r) => (r['report_type'] ?? 'report') == 'report').length;
+    final dislikeCount =
+        _reports.where((r) => (r['report_type'] ?? '') == 'dislike').length;
     final items = _filteredReports;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Top header bar
+        // Header bar (standalone shows back+title; embedded shows compact context+refresh)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          padding: EdgeInsets.fromLTRB(
+            widget.standalone ? 4 : 0,
+            widget.standalone ? 8 : 0,
+            0,
+            12,
+          ),
           child: Row(
             children: [
-              if (widget.onBack != null) ...[
+              if (widget.standalone && widget.onBack != null) ...[
                 IconButton(
                   onPressed: widget.onBack,
-                  icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowLeft01,
+                    color: Colors.white,
+                    size: 20,
+                  ),
                 ),
                 const SizedBox(width: 4),
               ],
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Moderasi Feed & Laporan Kandungan',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
+                    if (widget.standalone)
+                      const Text(
+                        'Moderasi Feed',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    ),
-                    Text(
-                      'Semak laporan & dislike pengguna, abaikan atau padam pos yang melanggar polisi',
-                      style: TextStyle(color: Colors.white54, fontSize: 12),
+                    const Text(
+                      'Semak laporan kandungan pengguna, abaikan atau padam pos yang melanggar polisi.',
+                      style: TextStyle(color: Colors.white54, fontSize: 12.5),
                     ),
                   ],
                 ),
               ),
-              IconButton(
-                onPressed: _loadReports,
-                icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
-                tooltip: 'Muat semula',
+              Tooltip(
+                message: 'Muat semula laporan',
+                child: InkWell(
+                  onTap: _isLoading ? null : _loadReports,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.10),
+                      ),
+                    ),
+                    child: const Center(
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedRefresh,
+                        color: Colors.white70,
+                        size: 18,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
         ),
 
         // KPI Summary Row
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _kpiPill('Menunggu', pendingCount, Colors.amber),
-              _kpiPill('Laporan', reportCount, Colors.redAccent),
-              _kpiPill('Dislike', dislikeCount, Colors.orangeAccent),
-              _kpiPill('Jumlah', _reports.length, Colors.cyanAccent),
-            ],
-          ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            _kpiPill('Menunggu', pendingCount, Colors.amber),
+            _kpiPill('Laporan', reportCount, Colors.redAccent),
+            _kpiPill('Dislike', dislikeCount, Colors.orangeAccent),
+            _kpiPill('Jumlah', _reports.length, Colors.cyanAccent),
+          ],
         ),
         const SizedBox(height: 12),
 
         // Filter Chips
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
               _filterChip('pending', 'Menunggu ($pendingCount)'),
@@ -296,20 +395,64 @@ class _FeedModerationViewState extends State<FeedModerationView> {
         // List
         Expanded(
           child: _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : items.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'Tiada laporan dalam kategori ini.',
-                        style: TextStyle(color: Colors.white54, fontSize: 13.5),
+              ? const Center(
+                  child: CircularProgressIndicator(color: Color(0xFF6C63FF)),
+                )
+              : _error != null
+                  ? Center(
+                      child: Container(
+                        padding: const EdgeInsets.all(18),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                              color: Colors.redAccent.withValues(alpha: 0.35)),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.redAccent,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: _loadReports,
+                              icon: const HugeIcon(
+                                icon: HugeIcons.strokeRoundedRefresh,
+                                color: Colors.white,
+                                size: 16,
+                              ),
+                              label: const Text('Cuba Semula'),
+                            ),
+                          ],
+                        ),
                       ),
                     )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                      itemCount: items.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 10),
-                      itemBuilder: (_, i) => _buildReportCard(items[i]),
-                    ),
+                  : items.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'Tiada laporan dalam kategori ini.',
+                            style:
+                                TextStyle(color: Colors.white54, fontSize: 13.5),
+                          ),
+                        )
+                      : RefreshIndicator(
+                          color: const Color(0xFF6C63FF),
+                          backgroundColor: const Color(0xFF141827),
+                          onRefresh: _loadReports,
+                          child: ListView.separated(
+                            padding: const EdgeInsets.only(top: 4, bottom: 120),
+                            itemCount: items.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, i) => _buildReportCard(items[i]),
+                          ),
+                        ),
         ),
       ],
     );
@@ -328,10 +471,12 @@ class _FeedModerationViewState extends State<FeedModerationView> {
         children: [
           Text(
             '$count',
-            style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w900),
+            style: TextStyle(
+                color: color, fontSize: 15, fontWeight: FontWeight.w900),
           ),
           const SizedBox(width: 6),
-          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          Text(label,
+              style: const TextStyle(color: Colors.white70, fontSize: 12)),
         ],
       ),
     );
@@ -345,7 +490,7 @@ class _FeedModerationViewState extends State<FeedModerationView> {
         label: Text(label),
         selected: active,
         onSelected: (_) => setState(() => _filter = key),
-        selectedColor: const Color(0xFF4F46E5),
+        selectedColor: const Color(0xFF6C63FF),
         backgroundColor: const Color(0xFF1A1D2E),
         labelStyle: TextStyle(
           color: active ? Colors.white : Colors.white70,
@@ -366,7 +511,8 @@ class _FeedModerationViewState extends State<FeedModerationView> {
     final String reporterId = (r['reporter_id'] ?? '').toString();
     final String reporterName = _reporterNames[reporterId] ?? 'Pengguna';
     final String adminNote = (r['admin_note'] ?? '').toString().trim();
-    final DateTime? createdAt = DateTime.tryParse((r['created_at'] ?? '').toString());
+    final DateTime? createdAt =
+        DateTime.tryParse((r['created_at'] ?? '').toString());
     final String dateStr = createdAt != null
         ? DateFormat('d MMM yyyy, h:mm a').format(createdAt.toLocal())
         : '';
@@ -393,30 +539,43 @@ class _FeedModerationViewState extends State<FeedModerationView> {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: typeColor.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   isDislike ? 'DISLIKE' : 'LAPORAN',
-                  style: TextStyle(color: typeColor, fontSize: 10.5, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: typeColor,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   status.toUpperCase(),
-                  style: TextStyle(color: statusColor, fontSize: 10.5, fontWeight: FontWeight.w800),
+                  style: TextStyle(
+                    color: statusColor,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
               const Spacer(),
-              Text(dateStr, style: const TextStyle(color: Colors.white38, fontSize: 11)),
+              Text(
+                dateStr,
+                style: const TextStyle(color: Colors.white38, fontSize: 11),
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -426,16 +585,22 @@ class _FeedModerationViewState extends State<FeedModerationView> {
               if (mediaUrl.isNotEmpty) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child: Image.network(
-                    mediaUrl,
+                  child: NgamNetworkImage(
+                    imageUrl: mediaUrl,
                     width: 64,
                     height: 64,
+                    cacheWidth: 200,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
+                    errorBuilder: (_) => Container(
                       width: 64,
                       height: 64,
                       color: Colors.white10,
-                      child: const Icon(Icons.image_not_supported, color: Colors.white38),
+                      alignment: Alignment.center,
+                      child: const HugeIcon(
+                        icon: HugeIcons.strokeRoundedImage01,
+                        color: Colors.white38,
+                        size: 20,
+                      ),
                     ),
                   ),
                 ),
@@ -459,13 +624,15 @@ class _FeedModerationViewState extends State<FeedModerationView> {
                         caption,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 12),
                       ),
                     ],
                     const SizedBox(height: 4),
                     Text(
-                      'Pelapor: $reporterName • Pos: ${postId.length > 8 ? postId.substring(0, 8) : postId}',
-                      style: const TextStyle(color: Colors.white38, fontSize: 11),
+                      'Pelapor: $reporterName · Pos: ${postId.length > 8 ? postId.substring(0, 8) : postId}',
+                      style:
+                          const TextStyle(color: Colors.white38, fontSize: 11),
                     ),
                   ],
                 ),
@@ -483,7 +650,8 @@ class _FeedModerationViewState extends State<FeedModerationView> {
               ),
               child: Text(
                 'Nota Admin: $adminNote',
-                style: const TextStyle(color: Colors.tealAccent, fontSize: 11.5),
+                style:
+                    const TextStyle(color: Colors.tealAccent, fontSize: 11.5),
               ),
             ),
           ],
@@ -494,20 +662,39 @@ class _FeedModerationViewState extends State<FeedModerationView> {
               runSpacing: 8,
               children: [
                 OutlinedButton.icon(
-                  onPressed: () => _updateStatus(r, 'dismissed', adminNote: 'Diabaikan oleh Admin'),
-                  icon: const Icon(Icons.check_circle_outline, size: 15),
+                  onPressed: _isUpdating
+                      ? null
+                      : () => _updateStatus(r, 'dismissed',
+                          adminNote: 'Diabaikan oleh Admin'),
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedCheckmarkCircle02,
+                    color: Colors.white70,
+                    size: 15,
+                  ),
                   label: const Text('Abaikan'),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () => _promptResolveWithNote(r),
-                  icon: const Icon(Icons.edit_note_rounded, size: 15),
-                  label: const Text('Selesai + Nota'),
+                  onPressed:
+                      _isUpdating ? null : () => _promptResolveWithNote(r),
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedPencilEdit02,
+                    color: Colors.white70,
+                    size: 15,
+                  ),
+                  label: const Text('Selesai Nota'),
                 ),
                 ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
-                  onPressed: () => _confirmDeletePost(r),
-                  icon: const Icon(Icons.delete_forever_rounded, size: 15, color: Colors.white),
-                  label: const Text('Padam Pos', style: TextStyle(color: Colors.white)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.redAccent,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: _isUpdating ? null : () => _confirmDeletePost(r),
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedDelete02,
+                    color: Colors.white,
+                    size: 15,
+                  ),
+                  label: const Text('Padam Pos'),
                 ),
               ],
             ),

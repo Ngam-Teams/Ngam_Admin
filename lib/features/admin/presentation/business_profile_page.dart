@@ -1,17 +1,21 @@
 // =============================================================================
 // BusinessProfilePage
-// Full-screen view of a business's complete registration profile including
-// core identity, compliance, and settings data per the Ngam schema.
+// Full-screen view of a business's complete live registration profile,
+// compliance, settings, KYC status, real revenue/bookings/ratings, and
+// Super Admin controls (Zero fake placeholders, WebGL-safe images).
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
-import '../../../widgets/liquid_glass_compat.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../widgets/glass_toast.dart';
+import '../../../widgets/liquid_glass_compat.dart';
+import '../../../widgets/ngam_network_image.dart';
 import '../data/api_service.dart';
 import '../models/business_summary_model.dart';
-import '../../../widgets/glass_toast.dart';
 
 class BusinessProfilePage extends StatefulWidget {
   final BusinessSummaryModel business;
@@ -23,12 +27,21 @@ class BusinessProfilePage extends StatefulWidget {
 }
 
 class _BusinessProfilePageState extends State<BusinessProfilePage> {
-  late ScrollController _scrollController;
+  final ApiService _api = ApiService();
+  final NumberFormat _currFmt =
+      NumberFormat.currency(locale: 'en_MY', symbol: 'RM ');
+  late final ScrollController _scrollController;
+
+  late BusinessSummaryModel _business;
+  bool _loading = true;
+  Map<String, dynamic>? _fullProfile;
 
   @override
   void initState() {
     super.initState();
+    _business = widget.business;
     _scrollController = ScrollController();
+    _loadProfile();
   }
 
   @override
@@ -37,21 +50,54 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
     super.dispose();
   }
 
-  // ---------------------------------------------------------------------------
-  // Glass helpers
-  // ---------------------------------------------------------------------------
+  Future<void> _loadProfile() async {
+    setState(() => _loading = true);
+    try {
+      final data = await _api.fetchBusinessFullProfile(_business.id);
+      if (!mounted) return;
+      setState(() {
+        _fullProfile = data;
+        if (data['business'] is BusinessSummaryModel) {
+          _business = data['business'] as BusinessSummaryModel;
+        }
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      showGlassToast(context, 'Gagal memuatkan profil penuh: $e', isError: true);
+    }
+  }
 
-  static LiquidGlassSettings _glass({double blur = 2.0}) => LiquidGlassSettings(
-    thickness: 0.1,
-    blur: blur,
-    refractiveIndex: 1.0,
-    glassColor: Colors.transparent,
-    lightAngle: 45.0,
-    lightIntensity: 0.1,
-    ambientStrength: 1.0,
-    saturation: 1.0,
-    chromaticAberration: 0.0,
-  );
+  Future<void> _launchPhone(String? phone) async {
+    final clean = (phone ?? '').trim();
+    if (clean.isEmpty) {
+      showGlassToast(context, 'Nombor telefon tidak didaftarkan.',
+          type: GlassToastType.warning);
+      return;
+    }
+    final uri = Uri(scheme: 'tel', path: clean);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    } else if (mounted) {
+      await Clipboard.setData(ClipboardData(text: clean));
+      if (mounted) {
+        showGlassToast(context, 'Nombor telefon disalin: $clean');
+      }
+    }
+  }
+
+  static LiquidGlassSettings _glass({double blur = 4.0}) => LiquidGlassSettings(
+        thickness: 0.1,
+        blur: blur,
+        refractiveIndex: 1.0,
+        glassColor: Colors.transparent,
+        lightAngle: 45.0,
+        lightIntensity: 0.1,
+        ambientStrength: 1.0,
+        saturation: 1.0,
+        chromaticAberration: 0.0,
+      );
 
   static Widget _glassCard({
     required Widget child,
@@ -88,10 +134,6 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // UI helpers
-  // ---------------------------------------------------------------------------
-
   static Widget _sectionHeader(String title, dynamic icon, Color color) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12, top: 4),
@@ -104,7 +146,7 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
             style: TextStyle(
               color: color,
               fontSize: 13,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w800,
               letterSpacing: 0.8,
             ),
           ),
@@ -120,8 +162,9 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
     bool copyable = false,
     BuildContext? context,
   }) {
-    final display = (value == null || value.isEmpty) ? '—' : value;
-    final isMissing = value == null || value.isEmpty;
+    final trimmed = value?.trim() ?? '';
+    final isMissing = trimmed.isEmpty;
+    final display = isMissing ? '—' : trimmed;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
@@ -133,7 +176,7 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
             child: Text(
               label,
               style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.4),
+                color: Colors.white.withValues(alpha: 0.45),
                 fontSize: 12,
               ),
             ),
@@ -147,14 +190,14 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
                     display,
                     style: TextStyle(
                       color: isMissing
-                          ? Colors.white.withValues(alpha: 0.2)
+                          ? Colors.white.withValues(alpha: 0.25)
                           : Colors.white,
                       fontFamily: isMonospace ? 'monospace' : null,
-                      fontSize: 12,
-                      fontWeight: isMissing ? FontWeight.w400 : FontWeight.w600,
-                      fontStyle: isMissing
-                          ? FontStyle.italic
-                          : FontStyle.normal,
+                      fontSize: 12.5,
+                      fontWeight:
+                          isMissing ? FontWeight.w400 : FontWeight.w600,
+                      fontStyle:
+                          isMissing ? FontStyle.italic : FontStyle.normal,
                     ),
                   ),
                 ),
@@ -162,8 +205,12 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
                   const SizedBox(width: 6),
                   GestureDetector(
                     onTap: () {
-                      Clipboard.setData(ClipboardData(text: value));
-                      showGlassToast(context, '$label copied!', duration: const Duration(seconds: 2));
+                      Clipboard.setData(ClipboardData(text: trimmed));
+                      showGlassToast(
+                        context,
+                        '$label disalin!',
+                        duration: const Duration(seconds: 2),
+                      );
                     },
                     child: const HugeIcon(
                       icon: HugeIcons.strokeRoundedCopy01,
@@ -195,10 +242,10 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
           style: const TextStyle(
             color: Colors.white,
             fontSize: 16,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w800,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 3),
         Text(
           label,
           style: TextStyle(
@@ -212,648 +259,604 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
   }
 
   static Widget _chip(String label, Color color, [dynamic icon]) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.15),
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: color.withValues(alpha: 0.4)),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (icon != null) ...[
-          HugeIcon(icon: icon, color: color, size: 12),
-          const SizedBox(width: 4),
-        ],
-        Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontSize: 11,
-            fontWeight: FontWeight.bold,
-            letterSpacing: 0.5,
-          ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: color.withValues(alpha: 0.4)),
         ),
-      ],
-    ),
-  );
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              HugeIcon(icon: icon, color: color, size: 12),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ),
+      );
 
   String _formatDate(DateTime dt) =>
-      '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+      DateFormat('yyyy-MM-dd').format(dt.toLocal());
 
-  // ---------------------------------------------------------------------------
-  // Build
-  // ---------------------------------------------------------------------------
+  String _formatOperatingHours(dynamic raw) {
+    if (raw is! Map || raw.isEmpty) return 'Belum dikonfigurasi';
+    final entries = <String>[];
+    raw.forEach((k, v) {
+      if (v is Map) {
+        final closed = v['closed'] == true || v['is_closed'] == true;
+        final open = v['open'] ?? v['start'] ?? '';
+        final close = v['close'] ?? v['end'] ?? '';
+        entries.add(closed ? '$k: Tutup' : '$k: $open–$close');
+      } else if (v != null && v.toString().trim().isNotEmpty) {
+        entries.add('$k: $v');
+      }
+    });
+    return entries.isEmpty ? 'Belum dikonfigurasi' : entries.join('\n');
+  }
+
+  Widget _buildLogoAvatar(String? url, double size) {
+    final initial = _business.businessName.isNotEmpty
+        ? _business.businessName[0].toUpperCase()
+        : 'N';
+    final fallback = Container(
+      width: size,
+      height: size,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          colors: [Color(0xFF6C63FF), Color(0xFF42A5F5)],
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        initial,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * 0.42,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+
+    if (url == null || url.trim().isEmpty) return fallback;
+    return ClipOval(
+      child: NgamNetworkImage(
+        imageUrl: url,
+        width: size,
+        height: size,
+        cacheWidth: 200,
+        fit: BoxFit.cover,
+        errorBuilder: (_) => fallback,
+        placeholderBuilder: (_) => fallback,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final business = widget.business;
-    final categoryColor = const Color(0xFF42A5F5);
+    final business = _business;
+    const categoryColor = Color(0xFF42A5F5);
 
     final statusColor = switch (business.status.toLowerCase()) {
-      'active' => Colors.greenAccent,
+      'active' => const Color(0xFF10B981),
       'suspended' => Colors.redAccent,
       _ => Colors.amberAccent,
     };
 
-    final previewCoverUrl = business.coverUrl ?? 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=1200&auto=format&fit=crop';
-    final previewLogoUrl = business.logoUrl ?? 'https://images.unsplash.com/photo-1599305445671-ac291c95aaa9?w=200&auto=format&fit=crop';
+    final kycColor = switch (business.kycStatus.toLowerCase()) {
+      'verified' => const Color(0xFF10B981),
+      'pending' => Colors.amberAccent,
+      'rejected' => Colors.redAccent,
+      _ => Colors.white54,
+    };
+
+    final comp = _fullProfile?['compliance'] as Map<String, dynamic>?;
+    final settings = _fullProfile?['settings'] as Map<String, dynamic>?;
+    final balance = _fullProfile?['balance'] as Map<String, dynamic>?;
+    final invoices =
+        (_fullProfile?['invoices'] as List<Map<String, dynamic>>?) ?? const [];
+    final latestInvoice = invoices.isNotEmpty ? invoices.first : null;
+
+    final totalRev = (_fullProfile?['totalRevenue'] as double?) ?? 0.0;
+    final avgRating = (_fullProfile?['avgRating'] as double?) ?? 0.0;
+    final reviewCount = (_fullProfile?['reviewCount'] as int?) ?? 0;
+    final ordersCount = (_fullProfile?['ordersCount'] as int?) ?? 0;
+    final bookingsCount = (_fullProfile?['bookingsCount'] as int?) ?? 0;
+    final customersCount = (_fullProfile?['customersCount'] as int?) ?? 0;
+    final availBal =
+        ((balance?['available_balance_cents'] as num?)?.toDouble() ?? 0.0) /
+            100.0;
+    final pendingBal =
+        ((balance?['pending_payout_cents'] as num?)?.toDouble() ?? 0.0) / 100.0;
 
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A14),
-      body: Stack(
-        children: [
-          NotificationListener<ScrollEndNotification>(
-            onNotification: (notification) {
-              if (notification.depth == 0) {
-                final offset = _scrollController.offset;
-                const snapOffset = 224.0; // expandedHeight (280) - collapsedHeight (56)
-                
-                if (offset > 0 && offset < snapOffset) {
-                  Future.microtask(() {
-                    if (offset > (snapOffset / 2)) {
-                      _scrollController.animateTo(snapOffset, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-                    } else {
-                      _scrollController.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
-                    }
-                  });
-                }
-              }
-              return false;
-            },
-            child: CustomScrollView(
-              controller: _scrollController,
-              slivers: [
-              // ── App Bar (Cover Image Only) ──────────────────────────────────
-              // ── App Bar (Dynamic Collapsible Header) ─────────────────────────
-              SliverAppBar(
-                expandedHeight: 280.0,
-                pinned: true,
-                backgroundColor: Colors.transparent, // Allow body content to show underneath when scrolled
-                surfaceTintColor: Colors.transparent,
-                shadowColor: Colors.transparent,
-                elevation: 0,
-                leading: const SizedBox.shrink(),
-                flexibleSpace: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final top = constraints.biggest.height;
-                    final expandedHeight = 280.0;
-                    final collapsedHeight = MediaQuery.of(context).padding.top + kToolbarHeight;
-                    
-                    double collapsePercent = (expandedHeight - top) / (expandedHeight - collapsedHeight);
-                    collapsePercent = collapsePercent.clamp(0.0, 1.0);
-
-                    return Stack(
-                      fit: StackFit.expand,
+      body: CustomScrollView(
+        controller: _scrollController,
+        slivers: [
+          SliverAppBar(
+            expandedHeight: 250.0,
+            pinned: true,
+            backgroundColor: const Color(0xFF0A0A14),
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            leading: IconButton(
+              icon: const HugeIcon(
+                icon: HugeIcons.strokeRoundedArrowLeft01,
+                color: Colors.white,
+                size: 20,
+              ),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+            actions: [
+              IconButton(
+                tooltip: 'Hubungi Premis',
+                onPressed: () => _launchPhone(business.phone),
+                icon: const HugeIcon(
+                  icon: HugeIcons.strokeRoundedCall02,
+                  color: Color(0xFF10B981),
+                  size: 19,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Segar Semula',
+                onPressed: _loadProfile,
+                icon: const HugeIcon(
+                  icon: HugeIcons.strokeRoundedRefresh,
+                  color: Colors.white70,
+                  size: 18,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Tindakan Super Admin',
+                onPressed: () => _showAdminActionsMenu(context),
+                icon: const HugeIcon(
+                  icon: HugeIcons.strokeRoundedSettings01,
+                  color: Colors.white,
+                  size: 19,
+                ),
+              ),
+              const SizedBox(width: 6),
+            ],
+            flexibleSpace: FlexibleSpaceBar(
+              background: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (business.coverUrl != null &&
+                      business.coverUrl!.isNotEmpty)
+                    NgamNetworkImage(
+                      imageUrl: business.coverUrl!,
+                      cacheWidth: 960,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_) => _defaultCoverBg(categoryColor),
+                      placeholderBuilder: (_) => _defaultCoverBg(categoryColor),
+                    )
+                  else
+                    _defaultCoverBg(categoryColor),
+                  Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          const Color(0xFF0A0A14).withValues(alpha: 0.35),
+                          const Color(0xFF0A0A14).withValues(alpha: 0.72),
+                          const Color(0xFF0A0A14),
+                        ],
+                        stops: const [0.0, 0.6, 1.0],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom: 16,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        // Background image & gradient (Fades out when scrolling up)
-                        Opacity(
-                          opacity: (1.0 - collapsePercent).clamp(0.0, 1.0),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              if (previewCoverUrl.isNotEmpty)
-                                Image.network(previewCoverUrl, fit: BoxFit.cover)
-                              else
-                                Container(
-                                  decoration: BoxDecoration(
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topLeft,
-                                      end: Alignment.bottomRight,
-                                      colors: [
-                                        categoryColor.withValues(alpha: 0.2),
-                                        const Color(0xFF0A0A14),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              // Dark gradient overlay for text readability
-                              Container(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      const Color(0xFF0A0A14).withValues(alpha: 0.3),
-                                      const Color(0xFF0A0A14).withValues(alpha: 0.6),
-                                      const Color(0xFF0A0A14).withValues(alpha: 1.0),
-                                    ],
-                                    stops: const [0.0, 0.6, 1.0],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // Expanded Content (Fades out quickly)
-                        Positioned(
-                          left: 16,
-                          right: 16,
-                          bottom: 16,
-                          child: Opacity(
-                            opacity: (1.0 - collapsePercent * 2).clamp(0.0, 1.0),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                // Business Name & Label
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      if (previewLogoUrl.isNotEmpty) ...[
-                                        Container(
-                                          width: 64,
-                                          height: 64,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            border: Border.all(color: Colors.white.withValues(alpha: 0.2), width: 2),
-                                            image: DecorationImage(
-                                              image: NetworkImage(previewLogoUrl),
-                                              fit: BoxFit.cover,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                      ],
-                                      Text(
-                                        business.businessName,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        children: [
-                                          _chip(
-                                            business.subscriptionTier.toUpperCase(),
-                                            const Color(0xFF42A5F5),
-                                            HugeIcons.strokeRoundedCrown,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          _chip(
-                                            business.status.toUpperCase(),
-                                            statusColor,
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                // Phone/WhatsApp actions (Expanded)
-                                GlassContainer(
-                                  useOwnLayer: true,
-                                  quality: GlassQuality.standard,
-                                  shape: const LiquidRoundedSuperellipse(borderRadius: 24.0),
-                                  settings: const LiquidGlassSettings(
-                                    thickness: 0.1,
-                                    blur: 12.0,
-                                    refractiveIndex: 1.0,
-                                    glassColor: Colors.transparent,
-                                  ),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.05),
-                                      borderRadius: BorderRadius.circular(24),
-                                      border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        GestureDetector(
-                                          onTap: () {},
-                                          child: const HugeIcon(icon: HugeIcons.strokeRoundedCall02, color: Colors.greenAccent, size: 20),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        GestureDetector(
-                                          onTap: () => _showAdminActionsMenu(context),
-                                          child: const HugeIcon(icon: HugeIcons.strokeRoundedSettings01, color: Colors.white70, size: 20),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.25),
+                              width: 2,
                             ),
                           ),
+                          child: _buildLogoAvatar(business.logoUrl, 60),
                         ),
-
-                        // Dynamic Pill (Starts as Back button, expands to full header)
-                        Positioned(
-                          top: MediaQuery.of(context).padding.top + 8,
-                          left: 16,
-                          right: 16,
-                          child: LayoutBuilder(
-                            builder: (context, boxConstraints) {
-                              final minWidth = 44.0;
-                              final maxWidth = boxConstraints.maxWidth; // full width minus padding
-                              
-                              // Expand proportionally, but if stopped, the ScrollController snaps the scroll view!
-                              double targetExpand = ((collapsePercent - 0.1) * 1.5).clamp(0.0, 1.0);
-
-                              return TweenAnimationBuilder<double>(
-                                tween: Tween<double>(begin: 0.0, end: targetExpand),
-                                duration: const Duration(milliseconds: 300),
-                                curve: Curves.easeOutCubic,
-                                builder: (context, expandValue, child) {
-                                  final currentWidth = minWidth + (maxWidth - minWidth) * expandValue;
-
-                                  return Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: GlassContainer(
-                                      useOwnLayer: true,
-                                      quality: GlassQuality.standard,
-                                      shape: LiquidRoundedSuperellipse(borderRadius: 50.0 - (20.0 * expandValue)),
-                                  settings: const LiquidGlassSettings(
-                                    thickness: 0.1,
-                                    blur: 15.0,
-                                    refractiveIndex: 1.0,
-                                    glassColor: Colors.transparent,
-                                  ),
-                                  child: Container(
-                                    height: 44,
-                                    width: currentWidth,
-                                    decoration: BoxDecoration(
-                                      color: Colors.white.withValues(alpha: 0.05),
-                                      borderRadius: BorderRadius.circular(30),
-                                      border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
-                                    ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(30),
-                                      child: OverflowBox(
-                                        alignment: Alignment.centerLeft,
-                                        minWidth: maxWidth,
-                                        maxWidth: maxWidth,
-                                        child: Row(
-                                          children: [
-                                            // Back button (Always fixed size and clickable)
-                                            GestureDetector(
-                                              onTap: () => Navigator.pop(context),
-                                              child: Container(
-                                                width: 44,
-                                                height: 44,
-                                                color: Colors.transparent, // Ensures the tap area fills the bounds
-                                                alignment: Alignment.center,
-                                                child: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01, color: Colors.white, size: 20),
-                                              ),
-                                            ),
-                                            // Expandable content
-                                            Expanded(
-                                              child: Opacity(
-                                                opacity: Curves.easeIn.transform(expandValue),
-                                                child: Row(
-                                                  children: [
-                                                    if (previewLogoUrl.isNotEmpty) ...[
-                                                      Container(
-                                                        width: 28,
-                                                        height: 28,
-                                                        decoration: BoxDecoration(
-                                                          shape: BoxShape.circle,
-                                                          border: Border.all(color: Colors.white.withValues(alpha: 0.2), width: 1),
-                                                          image: DecorationImage(
-                                                            image: NetworkImage(previewLogoUrl),
-                                                            fit: BoxFit.cover,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                      const SizedBox(width: 10),
-                                                    ],
-                                                    Expanded(
-                                                      child: Text(
-                                                        business.businessName,
-                                                        style: const TextStyle(
-                                                          color: Colors.white,
-                                                          fontSize: 15,
-                                                          fontWeight: FontWeight.w700,
-                                                        ),
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow.ellipsis,
-                                                      ),
-                                                    ),
-                                                    const SizedBox(width: 8),
-                                                    GestureDetector(
-                                                      onTap: () {},
-                                                      child: const HugeIcon(icon: HugeIcons.strokeRoundedCall02, color: Colors.greenAccent, size: 18),
-                                                    ),
-                                                    const SizedBox(width: 12),
-                                                    GestureDetector(
-                                                      onTap: () => _showAdminActionsMenu(context),
-                                                      child: const HugeIcon(icon: HugeIcons.strokeRoundedSettings01, color: Colors.white70, size: 18),
-                                                    ),
-                                                    const SizedBox(width: 16), // Right padding
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                business.businessName,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w800,
                                 ),
-                              );
-                                },
-                              );
-                            },
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  _chip(
+                                    business.tierDisplayName.toUpperCase(),
+                                    const Color(0xFF42A5F5),
+                                    HugeIcons.strokeRoundedCrown,
+                                  ),
+                                  _chip(
+                                    business.status.toUpperCase(),
+                                    statusColor,
+                                  ),
+                                  _chip(
+                                    'KYC: ${business.kycStatus.toUpperCase()}',
+                                    kycColor,
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
                       ],
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                ],
               ),
-
-              // ── Body ───────────────────────────────────────────────────────────
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-                sliver: SliverList(
-                  delegate: SliverChildListDelegate([
-                    // ── Top Performance Summary ─────────────────────────────────
-                    _glassCard(
-                      radius: 20,
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          const Text(
-                            'TOTAL REVENUE',
-                            style: TextStyle(
-                              color: Colors.white54,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 1.2,
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 48),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
+                // Real Performance Summary
+                _glassCard(
+                  radius: 20,
+                  padding: const EdgeInsets.all(18),
+                  child: _loading
+                      ? const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 20),
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: Color(0xFF42A5F5),
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'RM 45,290.00',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 28,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Container(
-                            height: 1,
-                            color: Colors.white.withValues(alpha: 0.1),
-                          ),
-                          const SizedBox(height: 16),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                            children: [
-                              _buildMiniStat('Rating', '4.8', HugeIcons.strokeRoundedStar),
-                              Container(width: 1, height: 32, color: Colors.white.withValues(alpha: 0.1)),
-                              _buildMiniStat('Bookings', '1,452', HugeIcons.strokeRoundedCalendar01),
-                              Container(width: 1, height: 32, color: Colors.white.withValues(alpha: 0.1)),
-                              _buildMiniStat('Customers', '892', HugeIcons.strokeRoundedUserGroup),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-
-                    // ── Section 1: Core Identity ──────────────────────────────
-                    _sectionHeader(
-                      'CORE IDENTITY',
-                      HugeIcons.strokeRoundedBuilding01,
-                      const Color(0xFF42A5F5),
-                    ),
-                    _glassCard(
-                      radius: 18,
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          _field(
-                            'Business ID',
-                            business.id,
-                            isMonospace: true,
-                            copyable: true,
-                            context: context,
-                          ),
-                          _divider(),
-                          _field('Trading Name', business.businessName),
-                          _divider(),
-                          _field('Category', business.industry ?? 'Not set'),
-                          _divider(),
-                          _field(
-                            'SSM Number',
-                            business.registrationNumber,
-                            copyable: true,
-                            context: context,
-                          ),
-                          _divider(),
-                          _field(
-                            'SST Number',
-                            null,
-                          ), // not in current model, hardcoded null
-                          _divider(),
-                          _field('Status', business.status),
-                          _divider(),
-                          _field(
-                            'Registered On',
-                            _formatDate(business.createdAt),
-                          ),
-                          _divider(),
-                          _field(
-                            'Owner UID',
-                            business.ownerUserId,
-                            isMonospace: true,
-                            copyable: true,
-                            context: context,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // ── Section 2: Location ───────────────────────────────────
-                    _sectionHeader(
-                      'LOCATION',
-                      HugeIcons.strokeRoundedLocation01,
-                      const Color(0xFF42A5F5),
-                    ),
-                    _glassCard(
-                      radius: 18,
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          _field(
-                            'Address',
-                            business.city != null ? '${business.city}' : null,
-                          ),
-                          _divider(),
-                          _field('City', business.city),
-                          _divider(),
-                          _field('State', business.country),
-                          _divider(),
-                          _field('Postcode', null),
-                          _divider(),
-                          _field('Latitude', null),
-                          _divider(),
-                          _field('Longitude', null),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // ── Section 3: Contact ────────────────────────────────────
-                    _sectionHeader(
-                      'CONTACT',
-                      HugeIcons.strokeRoundedCall,
-                      const Color(0xFF42A5F5),
-                    ),
-                    _glassCard(
-                      radius: 18,
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          _field('Phone', business.phone),
-                          _divider(),
-                          _field('Email', business.email),
-                          _divider(),
-                          _field('Website', business.website),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // ── Section 4: Compliance ─────────────────────────────────
-                    _sectionHeader(
-                      'COMPLIANCE & BANKING',
-                      HugeIcons.strokeRoundedMoney02,
-                      const Color(0xFF42A5F5),
-                    ),
-                    _glassCard(
-                      radius: 18,
-                      padding: const EdgeInsets.all(16),
-                      overrideColor: Colors.amber.withValues(alpha: 0.04),
-                      overrideBorder: Colors.amber.withValues(alpha: 0.12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Text(
-                              'Sensitive — visible to super admins only',
+                        )
+                      : Column(
+                          children: [
+                            const Text(
+                              'JUMLAH HASIL TERKUMPUL (DATA SEBENAR)',
                               style: TextStyle(
-                                color: Colors.amber.withValues(alpha: 0.6),
-                                fontSize: 11,
-                                fontStyle: FontStyle.italic,
+                                color: Colors.white54,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.1,
                               ),
                             ),
-                          ),
-                          _field('Bank Name', null),
-                          _divider(),
-                          _field('Account Holder', null),
-                          _divider(),
-                          _field('Account Number', null, isMonospace: true),
-                          _divider(),
-                          _field('EPF Number', null, isMonospace: true),
-                          _divider(),
-                          _field('SOCSO Number', null, isMonospace: true),
-                          _divider(),
-                          _field('EIS Number', null, isMonospace: true),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // ── Section 5: Settings ───────────────────────────────────
-                    _sectionHeader(
-                      'BUSINESS SETTINGS',
-                      HugeIcons.strokeRoundedSettings01,
-                      const Color(0xFF42A5F5),
-                    ),
-                    _glassCard(
-                      radius: 18,
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          _field('Halal Certified', null),
-                          _divider(),
-                          _field('Total Chairs', null),
-                          _divider(),
-                          _field('Slot Duration', '30 minutes (default)'),
-                          _divider(),
-                          _field('Operating Hours', 'Not configured'),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // ── Section 6: Subscription ───────────────────────────────
-                    _sectionHeader(
-                      'SUBSCRIPTION',
-                      HugeIcons.strokeRoundedCrown,
-                      const Color(0xFF42A5F5),
-                    ),
-                    _glassCard(
-                      radius: 18,
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          _field(
-                            'Plan',
-                            business.subscriptionTier[0].toUpperCase() +
-                                business.subscriptionTier.substring(1),
-                          ),
-                          _divider(),
-                          _field('Status', business.isActive ? 'Active' : (business.isTrial ? 'Trial' : 'Suspended')),
-                          _divider(),
-                          _field('Billing Cycle', 'Monthly'),
-                          _divider(),
-                          _field('Next Renewal', '12 Oct 2026'),
-                          _divider(),
-                          _field('Payment Method', 'Card ending in 4242'),
-                          _divider(),
-                          _field('Last Billed', 'RM 199.00'),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 32),
-
-                    // ── Close button ──────────────────────────────────────────
-                    GestureDetector(
-                      onTap: () => Navigator.pop(context),
-                      child: _glassCard(
-                        radius: 18,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: const Center(
-                          child: Text(
-                            'Close',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
+                            const SizedBox(height: 6),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                _currFmt.format(totalRev),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
                             ),
+                            const SizedBox(height: 14),
+                            Container(
+                              height: 1,
+                              color: Colors.white.withValues(alpha: 0.1),
+                            ),
+                            const SizedBox(height: 14),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                _buildMiniStat(
+                                  'Penilaian',
+                                  reviewCount > 0
+                                      ? '${avgRating.toStringAsFixed(1)} ($reviewCount)'
+                                      : 'Tiada',
+                                  HugeIcons.strokeRoundedStar,
+                                ),
+                                Container(
+                                  width: 1,
+                                  height: 32,
+                                  color: Colors.white.withValues(alpha: 0.1),
+                                ),
+                                _buildMiniStat(
+                                  'Tempahan / Pesanan',
+                                  '${bookingsCount + ordersCount}',
+                                  HugeIcons.strokeRoundedCalendar01,
+                                ),
+                                Container(
+                                  width: 1,
+                                  height: 32,
+                                  color: Colors.white.withValues(alpha: 0.1),
+                                ),
+                                _buildMiniStat(
+                                  'Pelanggan Unik',
+                                  '$customersCount',
+                                  HugeIcons.strokeRoundedUserGroup,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                ),
+                const SizedBox(height: 22),
+
+                // Section 1: Core Identity
+                _sectionHeader(
+                  'IDENTITI TERAS',
+                  HugeIcons.strokeRoundedBuilding01,
+                  const Color(0xFF42A5F5),
+                ),
+                _glassCard(
+                  radius: 18,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      _field('Business ID', business.id,
+                          isMonospace: true, copyable: true, context: context),
+                      _divider(),
+                      _field('Nama Premis', business.businessName),
+                      _divider(),
+                      _field('Handle', business.businessHandle),
+                      _divider(),
+                      _field('Sektor / Industri', business.displaySector),
+                      _divider(),
+                      _field('No. SSM', business.registrationNumber,
+                          copyable: true, context: context),
+                      _divider(),
+                      _field('No. SST', business.sstNumber),
+                      _divider(),
+                      _field('Status KYC', business.kycStatus.toUpperCase()),
+                      _divider(),
+                      _field('Tarikh Daftar', _formatDate(business.createdAt)),
+                      _divider(),
+                      _field('Owner UID', business.ownerUserId,
+                          isMonospace: true, copyable: true, context: context),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Section 2: Location
+                _sectionHeader(
+                  'LOKASI',
+                  HugeIcons.strokeRoundedLocation01,
+                  const Color(0xFF42A5F5),
+                ),
+                _glassCard(
+                  radius: 18,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      _field('Alamat', business.addressLine),
+                      _divider(),
+                      _field('Bandar', business.city),
+                      _divider(),
+                      _field('Negeri', business.state),
+                      _divider(),
+                      _field('Poskod', business.postcode),
+                      _divider(),
+                      _field('Negara', business.country),
+                      _divider(),
+                      _field('Latitud', business.latitude?.toStringAsFixed(6)),
+                      _divider(),
+                      _field('Longitud', business.longitude?.toStringAsFixed(6)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Section 3: Contact
+                _sectionHeader(
+                  'HUBUNGI',
+                  HugeIcons.strokeRoundedCall,
+                  const Color(0xFF42A5F5),
+                ),
+                _glassCard(
+                  radius: 18,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      _field('Telefon', business.phone,
+                          copyable: true, context: context),
+                      _divider(),
+                      _field('E-mel', business.email,
+                          copyable: true, context: context),
+                      _divider(),
+                      _field('Laman Web', business.website,
+                          copyable: true, context: context),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Section 4: Compliance & Banking
+                _sectionHeader(
+                  'PEMATUHAN & PERBANKAN',
+                  HugeIcons.strokeRoundedMoney02,
+                  const Color(0xFFF59E0B),
+                ),
+                _glassCard(
+                  radius: 18,
+                  padding: const EdgeInsets.all(16),
+                  overrideColor: Colors.amber.withValues(alpha: 0.04),
+                  overrideBorder: Colors.amber.withValues(alpha: 0.14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(
+                          'Sulit — dipaparkan kepada Super Admin sahaja (dari business_compliance & merchant_balances)',
+                          style: TextStyle(
+                            color: Colors.amber.withValues(alpha: 0.7),
+                            fontSize: 11,
+                            fontStyle: FontStyle.italic,
                           ),
                         ),
                       ),
-                    ),
-                  ]),
+                      _field('Nama Bank', comp?['bank_name']?.toString()),
+                      _divider(),
+                      _field('Pemegang Akaun',
+                          comp?['account_holder']?.toString()),
+                      _divider(),
+                      _field('No. Akaun', comp?['account_number']?.toString(),
+                          isMonospace: true, copyable: true, context: context),
+                      _divider(),
+                      _field('No. KWSP (EPF)', comp?['epf_number']?.toString(),
+                          isMonospace: true),
+                      _divider(),
+                      _field('No. PERKESO', comp?['socso_number']?.toString(),
+                          isMonospace: true),
+                      _divider(),
+                      _field('No. SIP (EIS)', comp?['eis_number']?.toString(),
+                          isMonospace: true),
+                      _divider(),
+                      _field('Baki Tersedia', _currFmt.format(availBal)),
+                      _divider(),
+                      _field('Payout Tertangguh', _currFmt.format(pendingBal)),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-          ),
+                const SizedBox(height: 20),
 
+                // Section 5: Business Settings
+                _sectionHeader(
+                  'TETAPAN OPERASI',
+                  HugeIcons.strokeRoundedSettings01,
+                  const Color(0xFF42A5F5),
+                ),
+                _glassCard(
+                  radius: 18,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      _field(
+                        'Status Halal',
+                        settings == null
+                            ? null
+                            : (settings['is_halal'] == true ? 'Ya (Halal)' : 'Tidak'),
+                      ),
+                      _divider(),
+                      _field('Bilangan Kerusi / Stesen',
+                          settings?['total_chairs']?.toString()),
+                      _divider(),
+                      _field(
+                        'Tempoh Slot',
+                        settings?['slot_duration'] != null
+                            ? '${settings!['slot_duration']} minit'
+                            : null,
+                      ),
+                      _divider(),
+                      _field(
+                        'Waktu Operasi',
+                        _formatOperatingHours(settings?['operating_hours']),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Section 6: Subscription & Billing
+                _sectionHeader(
+                  'LANGGANAN & BIL',
+                  HugeIcons.strokeRoundedCrown,
+                  const Color(0xFF42A5F5),
+                ),
+                _glassCard(
+                  radius: 18,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      _field('Pelan Aktif', business.tierDisplayName),
+                      _divider(),
+                      _field('Harga Pelan', business.monthlyPriceLabel),
+                      _divider(),
+                      _field('Kadar Komisen Platform',
+                          '${business.platformFeePercent.toStringAsFixed(2)}%'),
+                      _divider(),
+                      _field('Status Akaun', business.status.toUpperCase()),
+                      _divider(),
+                      _field(
+                        'Invois Terakhir',
+                        latestInvoice != null
+                            ? '${_currFmt.format((latestInvoice['amount_due'] as num?)?.toDouble() ?? 0.0)} (${(latestInvoice['status'] ?? '-').toString().toUpperCase()} · ${latestInvoice['billing_month'] ?? ''})'
+                            : 'Tiada rekod invois',
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 28),
+
+                GestureDetector(
+                  onTap: () => Navigator.pop(context),
+                  child: _glassCard(
+                    radius: 18,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: const Center(
+                      child: Text(
+                        'Tutup',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ]),
+            ),
+          ),
         ],
       ),
     );
   }
+
+  Widget _defaultCoverBg(Color accent) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accent.withValues(alpha: 0.25),
+            const Color(0xFF1A1A2E),
+            const Color(0xFF0A0A14),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showAdminActionsMenu(BuildContext context) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (context) {
+      builder: (sheetCtx) {
         return GlassContainer(
           useOwnLayer: true,
           quality: GlassQuality.standard,
@@ -867,42 +870,100 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
           child: Container(
             padding: const EdgeInsets.all(24),
             decoration: BoxDecoration(
-              color: const Color(0xFF0A0A14).withValues(alpha: 0.6),
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              border: Border(top: BorderSide(color: Colors.white.withValues(alpha: 0.1))),
+              color: const Color(0xFF141422).withValues(alpha: 0.94),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(
+                top: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+              ),
             ),
             child: SafeArea(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('Admin Actions', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 24),
+                  const Text(
+                    'Tindakan Super Admin',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   ListTile(
-                    leading: const HugeIcon(icon: HugeIcons.strokeRoundedCrown, color: Colors.blueAccent, size: 24),
-                    title: const Text('Upgrade to Pro', style: TextStyle(color: Colors.white)),
+                    leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedGift,
+                      color: Colors.white70,
+                      size: 22,
+                    ),
+                    title: const Text('Tetapkan ke Ngam Starter (RM 0)',
+                        style: TextStyle(color: Colors.white)),
                     onTap: () async {
-                      Navigator.pop(context);
-                      await _performAction(() => ApiService().upgradeBusiness(widget.business.id, 'pro'));
+                      Navigator.pop(sheetCtx);
+                      await _performAction(
+                          () => _api.upgradeBusiness(_business.id, 'starter'));
                     },
                   ),
                   ListTile(
-                    leading: const HugeIcon(icon: HugeIcons.strokeRoundedCrown, color: Colors.amber, size: 24),
-                    title: const Text('Upgrade to Enterprise', style: TextStyle(color: Colors.white)),
+                    leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedCrown,
+                      color: Color(0xFF42A5F5),
+                      size: 22,
+                    ),
+                    title: const Text('Naik Taraf ke Ngam Pro (RM 49)',
+                        style: TextStyle(color: Colors.white)),
                     onTap: () async {
-                      Navigator.pop(context);
-                      await _performAction(() => ApiService().upgradeBusiness(widget.business.id, 'enterprise'));
+                      Navigator.pop(sheetCtx);
+                      await _performAction(
+                          () => _api.upgradeBusiness(_business.id, 'pro'));
+                    },
+                  ),
+                  ListTile(
+                    leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedDiamond,
+                      color: Color(0xFFA855F7),
+                      size: 22,
+                    ),
+                    title: const Text('Naik Taraf ke Ngam Enterprise (RM 129)',
+                        style: TextStyle(color: Colors.white)),
+                    onTap: () async {
+                      Navigator.pop(sheetCtx);
+                      await _performAction(() =>
+                          _api.upgradeBusiness(_business.id, 'enterprise'));
                     },
                   ),
                   const Divider(color: Colors.white12),
-                  ListTile(
-                    leading: const HugeIcon(icon: HugeIcons.strokeRoundedLock, color: Colors.redAccent, size: 24),
-                    title: const Text('Suspend Business', style: TextStyle(color: Colors.redAccent)),
-                    onTap: () async {
-                      Navigator.pop(context);
-                      await _performAction(() => ApiService().suspendBusiness(widget.business.id));
-                    },
-                  ),
+                  if (_business.isSuspended)
+                    ListTile(
+                      leading: const HugeIcon(
+                        icon: HugeIcons.strokeRoundedCheckmarkCircle02,
+                        color: Color(0xFF10B981),
+                        size: 22,
+                      ),
+                      title: const Text('Aktifkan Semula Premis',
+                          style: TextStyle(color: Color(0xFF10B981))),
+                      onTap: () async {
+                        Navigator.pop(sheetCtx);
+                        await _performAction(
+                            () => _api.reactivateBusiness(_business.id));
+                      },
+                    )
+                  else
+                    ListTile(
+                      leading: const HugeIcon(
+                        icon: HugeIcons.strokeRoundedLock,
+                        color: Colors.redAccent,
+                        size: 22,
+                      ),
+                      title: const Text('Gantung Akaun Premis',
+                          style: TextStyle(color: Colors.redAccent)),
+                      onTap: () async {
+                        Navigator.pop(sheetCtx);
+                        await _performAction(
+                            () => _api.suspendBusiness(_business.id));
+                      },
+                    ),
                 ],
               ),
             ),
@@ -914,14 +975,13 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
 
   Future<void> _performAction(Future<void> Function() action) async {
     try {
-      showGlassToast(context, 'Executing Edge Function...');
       await action();
-      if (mounted) {
-        showGlassToast(context, 'Action successful. Please refresh.');
-      }
+      if (!mounted) return;
+      showGlassToast(context, 'Tindakan berjaya disimpan.');
+      await _loadProfile();
     } catch (e) {
       if (mounted) {
-        showGlassToast(context, 'Error: $e', isError: true, customColor: Colors.orange);
+        showGlassToast(context, 'Ralat: $e', isError: true);
       }
     }
   }

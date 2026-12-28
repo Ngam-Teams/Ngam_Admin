@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -29,7 +30,7 @@ class AppReleaseInfo {
 }
 
 class AppUpdateService {
-  static const String fallbackVersion = '0.1.57';
+  static const String fallbackVersion = '0.1.61';
   static String? _cachedVersion;
   static bool _startupDialogShown = false;
 
@@ -306,10 +307,12 @@ class AppUpdateService {
                               ),
                             ],
                           ),
-                          child: const Icon(
-                            Icons.rocket_launch_rounded,
-                            color: Colors.white,
-                            size: 26,
+                          child: const Center(
+                            child: HugeIcon(
+                              icon: HugeIcons.strokeRoundedRocket,
+                              color: Colors.white,
+                              size: 24,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -370,8 +373,8 @@ class AppUpdateService {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              const Icon(
-                                Icons.arrow_forward_rounded,
+                              const HugeIcon(
+                                icon: HugeIcons.strokeRoundedArrowRight02,
                                 size: 14,
                                 color: Color(0xFF6C63FF),
                               ),
@@ -408,7 +411,11 @@ class AppUpdateService {
                               child: const Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(Icons.open_in_new_rounded, size: 13, color: Color(0xFFA5B4FC)),
+                                  HugeIcon(
+                                    icon: HugeIcons.strokeRoundedLinkSquare02,
+                                    size: 13,
+                                    color: Color(0xFFA5B4FC),
+                                  ),
                                   SizedBox(width: 5),
                                   Text(
                                     'Info Pelepasan',
@@ -525,9 +532,12 @@ class AppUpdateService {
                                   launchDownload(update.downloadUrl);
                                 }
                               },
-                              icon: Icon(
-                                kIsWeb ? Icons.refresh_rounded : Icons.download_rounded,
-                                size: 18,
+                              icon: HugeIcon(
+                                icon: kIsWeb
+                                    ? HugeIcons.strokeRoundedRefresh
+                                    : HugeIcons.strokeRoundedDownload04,
+                                color: Colors.white,
+                                size: 17,
                               ),
                               label: Text(kIsWeb ? 'Muat Semula Sekarang' : 'Kemas Kini'),
                               style: ElevatedButton.styleFrom(

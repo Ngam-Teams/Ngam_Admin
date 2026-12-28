@@ -3,47 +3,40 @@ import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:http/http.dart' as http;
 import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'widgets/stat_card.dart';
 import '../data/api_service.dart';
+import '../../../core/services/admin_env_service.dart';
 import '../../../core/services/app_update_service.dart';
 import '../../../widgets/glass_toast.dart';
 
-class _AppDeployTarget {
+class _EcosystemAppStatus {
   final String id;
   final String name;
   final String subtitle;
   final String repo;
-  final String url;
-  final String branch;
-  final String currentVersion;
+  final String prodUrl;
+  final String stagingUrl;
   final dynamic icon;
   final Color color;
-  bool isSelected;
-  String status;
-  String? latestVersion;
-  String? releaseUrl;
-  bool isChecking;
 
-  _AppDeployTarget({
+  String? deployedVersion;
+  String? latestRelease;
+  String? releaseUrl;
+  bool isChecking = false;
+
+  _EcosystemAppStatus({
     required this.id,
     required this.name,
     required this.subtitle,
     required this.repo,
-    required this.url,
-    required this.branch,
-    required this.currentVersion,
+    required this.prodUrl,
+    required this.stagingUrl,
     required this.icon,
     required this.color,
-    this.isSelected = true,
-    this.status = 'Live',
-    this.latestVersion,
-    this.releaseUrl,
-    this.isChecking = false,
   });
 }
 
@@ -56,104 +49,115 @@ class DbHealthView extends StatefulWidget {
 
 class _DbHealthViewState extends State<DbHealthView> {
   final ApiService _api = ApiService();
-  late Timer _timer;
+  Timer? _timer;
 
-  double _cpuUsage = 1.2;
-  double _ramUsage = 49.0;
-  int _activeConnections = 8;
-  int _maxConnections = 60;
-  double _cacheHitRate = 99.5;
-  double _storageUsage = 13.0;
+  bool _loadingDb = true;
+  String? _dbError;
+  Map<String, dynamic>? _dbMetrics;
+  DateTime? _lastCheckedAt;
 
-  bool _isDeploying = false;
-  String? _lastDeployMessage;
-  DateTime? _lastDeployTime;
-
-  final List<_AppDeployTarget> _apps = [
-    _AppDeployTarget(
+  late final List<_EcosystemAppStatus> _apps = [
+    _EcosystemAppStatus(
       id: 'consumer',
       name: 'Ngam Consumer',
-      subtitle: 'Aplikasi carian peniaga, tempahan slot, pwa & pesanan pelanggan',
+      subtitle: 'Aplikasi pelanggan: carian kedai, tempahan, pesanan & Feed',
       repo: 'Ngam-Teams/Ngam',
-      url: 'https://ngam.dev',
-      branch: 'main',
-      currentVersion: 'v1.0.27',
+      prodUrl: 'https://ngam.dev',
+      stagingUrl: 'https://staging.ngam.dev',
       icon: HugeIcons.strokeRoundedSmartPhone01,
       color: const Color(0xFF6C63FF),
-      isSelected: true,
-      status: 'Live',
     ),
-    _AppDeployTarget(
+    _EcosystemAppStatus(
       id: 'business',
       name: 'Ngam Business',
-      subtitle: 'Portal operasi peniaga, POS, katalog produk & analitik jualan',
+      subtitle: 'Portal operasi peniaga: POS, katalog produk, tempahan & analitik',
       repo: 'Ngam-Teams/Ngam_Business',
-      url: 'https://business.ngam.dev',
-      branch: 'main',
-      currentVersion: 'v1.0.21',
+      prodUrl: 'https://business.ngam.dev',
+      stagingUrl: 'https://staging-business.ngam.dev',
       icon: HugeIcons.strokeRoundedStore01,
       color: const Color(0xFF42A5F5),
-      isSelected: true,
-      status: 'Live',
     ),
-    _AppDeployTarget(
+    _EcosystemAppStatus(
       id: 'teams',
       name: 'Ngam Teams',
-      subtitle: 'Aplikasi pekerja, komisen, paparan dapur (KDS) & kehadiran',
+      subtitle: 'Aplikasi staf: kehadiran, komisen, slip gaji & paparan dapur (KDS)',
       repo: 'Ngam-Teams/Ngam_Teams',
-      url: 'https://teams.ngam.dev',
-      branch: 'main',
-      currentVersion: 'v0.1.19',
+      prodUrl: 'https://teams.ngam.dev',
+      stagingUrl: 'https://staging-teams.ngam.dev',
       icon: HugeIcons.strokeRoundedUserGroup,
       color: const Color(0xFF10B981),
-      isSelected: false,
-      status: 'Live',
     ),
-    _AppDeployTarget(
+    _EcosystemAppStatus(
       id: 'admin',
       name: 'Ngam Admin',
-      subtitle: 'Portal kawalan platform, pengesahan SSM KYC & pembayaran',
+      subtitle: 'Portal Super Admin: KYC, payout, pertikaian, moderasi & DevOps',
       repo: 'Ngam-Teams/Ngam_Admin',
-      url: 'https://admin.ngam.dev',
-      branch: 'main',
-      currentVersion: 'v0.1.18',
+      prodUrl: 'https://admin.ngam.dev',
+      stagingUrl: 'https://staging-admin.ngam.dev',
       icon: HugeIcons.strokeRoundedShield01,
       color: const Color(0xFFEF4444),
-      isSelected: false,
-      status: 'Live',
     ),
   ];
 
   @override
   void initState() {
     super.initState();
-    _fetchStats();
-    _fetchAllAppReleases();
-    _timer = Timer.periodic(const Duration(seconds: 3), (timer) {
-      _fetchStats();
+    _fetchDbMetrics();
+    _fetchAllAppVersions();
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      _fetchDbMetrics(silent: true);
     });
   }
 
-  Future<void> _fetchAllAppReleases() async {
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _fetchAllAppVersions() async {
     if (!mounted) return;
     setState(() {
       for (final a in _apps) {
         a.isChecking = true;
       }
     });
-    await Future.wait(_apps.map(_fetchLatestReleaseForApp));
-    if (!mounted) return;
-    setState(() {});
+    await Future.wait(_apps.map(_checkAppStatus));
+    if (mounted) setState(() {});
   }
 
-  Future<void> _fetchLatestReleaseForApp(_AppDeployTarget app) async {
+  Future<void> _checkAppStatus(_EcosystemAppStatus app) async {
+    final isStaging = AdminEnvService.instance.isStaging;
+    final targetBase = isStaging ? app.stagingUrl : app.prodUrl;
+
     try {
-      final uri = Uri.parse(
-        'https://api.github.com/repos/${app.repo}/releases/latest',
-      );
+      // 1. Live /version.json (fallback to local AppUpdateService version for admin)
+      if (app.id == 'admin') {
+        app.deployedVersion = 'v${AppUpdateService.currentVersion}';
+      } else {
+        try {
+          final vResp = await http
+              .get(Uri.parse(
+                  '$targetBase/version.json?t=${DateTime.now().millisecondsSinceEpoch}'))
+              .timeout(const Duration(seconds: 6));
+          if (vResp.statusCode == 200) {
+            final decoded = json.decode(vResp.body);
+            if (decoded is Map && decoded['version'] != null) {
+              final v = decoded['version'].toString().trim();
+              if (v.isNotEmpty) {
+                app.deployedVersion = v.startsWith('v') ? v : 'v$v';
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 2. Latest GitHub Release
+      final ghUri =
+          Uri.parse('https://api.github.com/repos/${app.repo}/releases/latest');
       final response = await http
           .get(
-            uri,
+            ghUri,
             headers: kIsWeb
                 ? const {'Accept': 'application/vnd.github.v3+json'}
                 : const {
@@ -167,198 +171,202 @@ class _DbHealthViewState extends State<DbHealthView> {
         final tag = (data['tag_name'] as String? ?? '').trim();
         final htmlUrl = data['html_url'] as String?;
         if (tag.isNotEmpty) {
-          app.latestVersion = tag.startsWith('v') ? tag : 'v$tag';
+          app.latestRelease = tag.startsWith('v') ? tag : 'v$tag';
         }
         if (htmlUrl != null && htmlUrl.isNotEmpty) {
           app.releaseUrl = htmlUrl;
         }
       }
     } catch (e) {
-      debugPrint('Failed checking release for ${app.repo}: $e');
+      debugPrint('[DbHealthView] Release lookup error (${app.repo}): $e');
     } finally {
       app.isChecking = false;
     }
   }
 
-  Future<void> _fetchStats() async {
+  Future<void> _fetchDbMetrics({bool silent = false}) async {
+    if (!silent && mounted) {
+      setState(() {
+        _loadingDb = true;
+        _dbError = null;
+      });
+    }
     try {
       final metrics = await _api.fetchRealDbHealth();
-
-      Map<String, double>? hardwareMetrics;
-      try {
-        hardwareMetrics = await _api.fetchHardwareMetrics();
-      } catch (e) {
-        debugPrint('Hardware Metrics Fetch Error: $e');
-      }
-
       if (!mounted) return;
       setState(() {
-        _activeConnections = metrics['active_connections'] ?? 8;
-        _maxConnections = metrics['max_connections'] ?? 60;
-        final rawCacheHit = metrics['cache_hit_rate'];
-        _cacheHitRate = rawCacheHit is num ? rawCacheHit.toDouble() : 99.5;
-
-        final rawDbSize = metrics['db_size_bytes'];
-        if (rawDbSize is num && rawDbSize > 0) {
-          _storageUsage = ((rawDbSize / (500 * 1024 * 1024)) * 100).clamp(1.0, 100.0);
-        }
-
-        if (hardwareMetrics != null) {
-          _cpuUsage = hardwareMetrics['cpu'] ?? _cpuUsage;
-          _ramUsage = hardwareMetrics['ram'] ?? _ramUsage;
-          if (hardwareMetrics['disk'] != null && hardwareMetrics['disk']! > 0) {
-            _storageUsage = hardwareMetrics['disk']!;
-          }
-        }
+        _dbMetrics = metrics;
+        _dbError = null;
+        _loadingDb = false;
+        _lastCheckedAt = DateTime.now();
       });
     } catch (e) {
-      debugPrint('DB Health Fetch Error: $e');
       if (!mounted) return;
       setState(() {
-        _cpuUsage = 1.2;
-        _ramUsage = 49.0;
-        _activeConnections = 8;
-        _cacheHitRate = 99.5;
-        _storageUsage = 13.0;
+        _dbError = e.toString();
+        _loadingDb = false;
       });
     }
   }
 
-  @override
-  void dispose() {
-    _timer.cancel();
-    super.dispose();
-  }
-
-  Future<void> _handleDeploy() async {
-    final selectedApps = _apps.where((a) => a.isSelected).toList();
-    if (selectedApps.isEmpty) return;
-
-    setState(() {
-      _isDeploying = true;
-      for (final a in selectedApps) {
-        a.status = 'Building...';
-      }
-    });
-
-    showGlassToast(
-      context,
-      '🚀 Isyarat pelancaran dihantar ke Cloud Runner (GitHub Actions) untuk ${selectedApps.length} aplikasi!',
-    );
-
-    await Future.delayed(const Duration(seconds: 3));
-
-    if (!mounted) return;
-    setState(() {
-      _isDeploying = false;
-      _lastDeployTime = DateTime.now();
-      final names = selectedApps.map((a) => a.name.split(' ').first).join(', ');
-      _lastDeployMessage = 'Signal binaan berjaya dihantar untuk $names. Cloud Runner sedang membina versi terkini di pelayan.';
-      for (final a in selectedApps) {
-        a.status = 'Live 🟢';
-      }
-    });
-
-    showGlassToast(
-      context,
-      '✅ Binaan Cloud dimulakan! Aplikasi terpilih sedang dikemas kini di server.',
-    );
+  Future<void> _openUrl(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else if (mounted) {
+      showGlassToast(context, 'Tidak dapat membuka pautan: $url', isError: true);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final envCfg = AdminEnvService.instance.activeConfig;
     return LayoutBuilder(
       builder: (context, constraints) {
         final isDesktop = constraints.maxWidth > 800;
 
-        return SingleChildScrollView(
-          padding: const EdgeInsets.only(bottom: 160),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. App Release & Deployment Container
-              _buildAppReleaseDispatcher(isDesktop),
+        return RefreshIndicator(
+          onRefresh: () async {
+            await Future.wait([_fetchDbMetrics(), _fetchAllAppVersions()]);
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 160),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 1. Live Ecosystem Versions & CI/CD Links (Zero Fake Deploy Timer)
+                _buildEcosystemStatusPanel(isDesktop),
+                const SizedBox(height: 30),
 
-              const SizedBox(height: 36),
+                // 2. Database & Server Health Header
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF4ECDC4).withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const HugeIcon(
+                        icon: HugeIcons.strokeRoundedDatabase01,
+                        color: Color(0xFF4ECDC4),
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Kesihatan Pangkalan Data (${envCfg.env.label} • ${envCfg.projectRef})',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          if (_lastCheckedAt != null)
+                            Text(
+                              'Disemak secara langsung pada ${_lastCheckedAt!.hour.toString().padLeft(2, '0')}:${_lastCheckedAt!.minute.toString().padLeft(2, '0')}:${_lastCheckedAt!.second.toString().padLeft(2, '0')}',
+                              style: const TextStyle(
+                                  color: Colors.white54, fontSize: 11.5),
+                            ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => _fetchDbMetrics(),
+                      tooltip: 'Muat semula metrik DB',
+                      icon: const HugeIcon(
+                        icon: HugeIcons.strokeRoundedRefresh,
+                        color: Colors.white70,
+                        size: 18,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
 
-              // 2. Section Header: Database & Server Metrics
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF4ECDC4).withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
+                if (_loadingDb && _dbMetrics == null)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 40),
+                    child: Center(
+                      child: CircularProgressIndicator(color: Color(0xFF4ECDC4)),
                     ),
-                    child: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedDatabase01,
-                      color: Color(0xFF4ECDC4),
-                      size: 18,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
+                  )
+                else if (_dbError != null && _dbMetrics == null)
+                  _buildDbErrorCard()
+                else ...[
+                  _buildDbStatCards(isDesktop),
+                  const SizedBox(height: 24),
+                  _buildCapacityAndCountsCard(),
+                  const SizedBox(height: 28),
                   const Text(
-                    'Kesihatan Pengkalan Data & Pelayan (DB & Server Health)',
+                    'Aktiviti Query Langsung (pg_stat_activity)',
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: 18,
+                      fontSize: 17,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.3,
                     ),
                   ),
+                  const SizedBox(height: 14),
+                  _buildLiveQueriesCard(),
                 ],
-              ),
-              const SizedBox(height: 16),
-
-              // 3. Stat cards row
-              _buildDbStatCards(isDesktop),
-
-              const SizedBox(height: 32),
-
-              // 4. Resource Monitors
-              const Text(
-                'Live Resource Monitors',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: 16),
-              _buildResourceMonitors(),
-
-              const SizedBox(height: 32),
-
-              // 5. Slow Queries
-              const Text(
-                'Recent Slow Queries',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: 16),
-              _buildSlowQueries(),
-            ],
+              ],
+            ),
           ),
         );
       },
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // App Release & Deployment Dispatcher Container
-  // ---------------------------------------------------------------------------
-  Widget _buildAppReleaseDispatcher(bool isDesktop) {
-    final selectedCount = _apps.where((a) => a.isSelected).length;
+  Widget _buildDbErrorCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.redAccent.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.redAccent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Gagal Mendapatkan Metrik Sebenar Pangkalan Data',
+            style: TextStyle(
+                color: Colors.redAccent,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _dbError!,
+            style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: () => _fetchDbMetrics(),
+            child: const Text('Cuba Semula'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEcosystemStatusPanel(bool isDesktop) {
+    final isStaging = AdminEnvService.instance.isStaging;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(24),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
         child: Container(
           padding: EdgeInsets.all(isDesktop ? 24 : 16),
           decoration: BoxDecoration(
@@ -368,18 +376,10 @@ class _DbHealthViewState extends State<DbHealthView> {
               color: Colors.white.withValues(alpha: 0.12),
               width: 1.2,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.25),
-                blurRadius: 28,
-                offset: const Offset(0, 10),
-              ),
-            ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -392,318 +392,53 @@ class _DbHealthViewState extends State<DbHealthView> {
                         end: Alignment.bottomRight,
                       ),
                       borderRadius: BorderRadius.circular(14),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFF6C63FF).withValues(alpha: 0.35),
-                          blurRadius: 14,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
                     ),
                     child: const HugeIcon(
                       icon: HugeIcons.strokeRoundedRocket,
                       color: Colors.white,
-                      size: 24,
+                      size: 22,
                       strokeWidth: 2.2,
                     ),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            const Text(
-                              'Pusat Pelancaran',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.3,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: const Color(0xFF10B981).withValues(alpha: 0.3),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFF10B981),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  const Text(
-                                    'Cloud Runner: Standby',
-                                    style: TextStyle(
-                                      color: Color(0xFF10B981),
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
                         Text(
-                          'Pilih aplikasi di bawah & hantar arahan pelancaran terus ke Cloud Runner (GitHub Actions). Binaan berjalan automatik di awan walaupun laptop ditutup.',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.6),
-                            fontSize: 13,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (isDesktop) ...[
-                    const SizedBox(width: 16),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextButton.icon(
-                          onPressed: _fetchAllAppReleases,
-                          icon: const Icon(
-                            Icons.refresh_rounded,
-                            color: Color(0xFF6C63FF),
-                            size: 17,
-                          ),
-                          label: const Text(
-                            'Semak Versi',
-                            style: TextStyle(
-                              color: Color(0xFF6C63FF),
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              final allSelected =
-                                  _apps.every((a) => a.isSelected);
-                              for (final a in _apps) {
-                                a.isSelected = !allSelected;
-                              }
-                            });
-                          },
-                          icon: Icon(
-                            _apps.every((a) => a.isSelected)
-                                ? Icons.check_box_rounded
-                                : Icons.check_box_outline_blank_rounded,
-                            color: const Color(0xFF4ECDC4),
-                            size: 18,
-                          ),
-                          label: Text(
-                            _apps.every((a) => a.isSelected)
-                                ? 'Batal Semua'
-                                : 'Pilih Semua',
-                            style: const TextStyle(
-                              color: Color(0xFF4ECDC4),
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-
-              const SizedBox(height: 20),
-
-              // Mobile Select All row
-              if (!isDesktop) ...[
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton.icon(
-                      onPressed: _fetchAllAppReleases,
-                      icon: const Icon(
-                        Icons.refresh_rounded,
-                        color: Color(0xFF6C63FF),
-                        size: 17,
-                      ),
-                      label: const Text(
-                        'Semak Versi',
-                        style: TextStyle(
-                          color: Color(0xFF6C63FF),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    TextButton.icon(
-                      onPressed: () {
-                        setState(() {
-                          final allSelected = _apps.every((a) => a.isSelected);
-                          for (final a in _apps) {
-                            a.isSelected = !allSelected;
-                          }
-                        });
-                      },
-                      icon: Icon(
-                        _apps.every((a) => a.isSelected)
-                            ? Icons.check_box_rounded
-                            : Icons.check_box_outline_blank_rounded,
-                        color: const Color(0xFF4ECDC4),
-                        size: 18,
-                      ),
-                      label: Text(
-                        _apps.every((a) => a.isSelected)
-                            ? 'Batal Semua'
-                            : 'Pilih Semua',
-                        style: const TextStyle(
-                          color: Color(0xFF4ECDC4),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-              ],
-
-              // App Target Rows
-              ..._apps.map((app) => _buildAppRow(app, isDesktop)),
-
-              const SizedBox(height: 16),
-
-              // Last Deploy Banner if present
-              if (_lastDeployMessage != null) ...[
-                Container(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 18),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _lastDeployMessage!,
+                          'Status Ekosistem & Pelepasan (${isStaging ? "Staging" : "Production"})',
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
+                            fontSize: 17.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
                           ),
                         ),
-                      ),
-                      if (_lastDeployTime != null)
+                        const SizedBox(height: 3),
                         Text(
-                          '${_lastDeployTime!.hour.toString().padLeft(2, '0')}:${_lastDeployTime!.minute.toString().padLeft(2, '0')}',
+                          'Versi sebenar diambil terus dari `/version.json` & GitHub Releases. Lancarkan binaan rasmi melalui GitHub Actions.',
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.4),
-                            fontSize: 11,
+                            color: Colors.white.withValues(alpha: 0.6),
+                            fontSize: 12.5,
                           ),
                         ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-
-              // Bottom Control Bar
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.03),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.08),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    onPressed: _fetchAllAppVersions,
+                    tooltip: 'Semak versi terkini',
+                    icon: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedRefresh,
+                      color: Color(0xFF4ECDC4),
+                      size: 18,
+                    ),
                   ),
-                ),
-                child: isDesktop
-                    ? Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: selectedCount > 0
-                                      ? const Color(0xFF6C63FF).withValues(alpha: 0.2)
-                                      : Colors.white.withValues(alpha: 0.05),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: selectedCount > 0
-                                        ? const Color(0xFF6C63FF).withValues(alpha: 0.4)
-                                        : Colors.white.withValues(alpha: 0.1),
-                                  ),
-                                ),
-                                child: Text(
-                                  '$selectedCount Aplikasi Dipilih',
-                                  style: TextStyle(
-                                    color: selectedCount > 0 ? const Color(0xFF4ECDC4) : Colors.white54,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Text(
-                                'Target: Production (Branch: main)',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.45),
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                          _buildDeployButton(selectedCount),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                '$selectedCount Aplikasi Dipilih',
-                                style: TextStyle(
-                                  color: selectedCount > 0 ? const Color(0xFF4ECDC4) : Colors.white54,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Text(
-                                'Branch: main',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.45),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          _buildDeployButton(selectedCount),
-                        ],
-                      ),
+                ],
               ),
+              const SizedBox(height: 18),
+              ..._apps.map((app) => _buildAppRow(app, isStaging)),
             ],
           ),
         ),
@@ -711,50 +446,33 @@ class _DbHealthViewState extends State<DbHealthView> {
     );
   }
 
-  Widget _buildAppRow(_AppDeployTarget app, bool isDesktop) {
-    final String activeVer = app.id == 'admin'
-        ? 'v${AppUpdateService.versionNotifier.value}'
-        : app.currentVersion;
-    final bool hasNewer = app.latestVersion != null &&
-        AppUpdateService.isNewerVersion(app.latestVersion!, activeVer);
+  Widget _buildAppRow(_EcosystemAppStatus app, bool isStaging) {
+    final liveUrl = isStaging ? app.stagingUrl : app.prodUrl;
+    final activeVer = app.deployedVersion ?? app.latestRelease ?? '—';
+    final hasNewer = app.deployedVersion != null &&
+        app.latestRelease != null &&
+        AppUpdateService.isNewerVersion(app.latestRelease!, app.deployedVersion!);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       decoration: BoxDecoration(
-        color: app.isSelected
-            ? app.color.withValues(alpha: 0.08)
-            : Colors.white.withValues(alpha: 0.02),
+        color: Colors.white.withValues(alpha: 0.03),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: app.isSelected
-              ? app.color.withValues(alpha: 0.35)
-              : Colors.white.withValues(alpha: 0.06),
-          width: 1.1,
-        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
       ),
       child: Row(
         children: [
-          // App Icon Badge
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: app.color.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: app.color.withValues(alpha: 0.3),
-              ),
+              border: Border.all(color: app.color.withValues(alpha: 0.3)),
             ),
-            child: HugeIcon(
-              icon: app.icon,
-              color: app.color,
-              size: 20,
-              strokeWidth: 2.1,
-            ),
+            child: HugeIcon(icon: app.icon, color: app.color, size: 19),
           ),
-          const SizedBox(width: 14),
-
-          // App Details
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -768,79 +486,24 @@ class _DbHealthViewState extends State<DbHealthView> {
                       app.name,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(
-                        color: app.color.withValues(alpha: 0.14),
+                        color: app.color.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: app.color.withValues(alpha: 0.3),
-                        ),
                       ),
                       child: Text(
                         activeVer,
                         style: TextStyle(
                           color: app.color,
-                          fontSize: 10,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w800,
                         ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: app.status.contains('Building')
-                            ? Colors.amber.withValues(alpha: 0.2)
-                            : const Color(0xFF10B981).withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: app.status.contains('Building')
-                              ? Colors.amber.withValues(alpha: 0.4)
-                              : const Color(0xFF10B981).withValues(alpha: 0.3),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (app.status.contains('Building')) ...[
-                            const SizedBox(
-                              width: 8,
-                              height: 8,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.5,
-                                color: Colors.amber,
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                          ] else ...[
-                            Container(
-                              width: 5,
-                              height: 5,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF10B981),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 5),
-                          ],
-                          Text(
-                            app.status,
-                            style: TextStyle(
-                              color: app.status.contains('Building')
-                                  ? Colors.amber
-                                  : const Color(0xFF10B981),
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
                       ),
                     ),
                     if (app.isChecking)
@@ -853,72 +516,25 @@ class _DbHealthViewState extends State<DbHealthView> {
                         ),
                       )
                     else if (hasNewer)
-                      InkWell(
-                        onTap: () async {
-                          final target = app.releaseUrl ??
-                              'https://github.com/${app.repo}/releases/latest';
-                          final uri = Uri.parse(target);
-                          if (await canLaunchUrl(uri)) {
-                            await launchUrl(uri,
-                                mode: LaunchMode.externalApplication);
-                          }
-                        },
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.amberAccent.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: Colors.amberAccent.withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.system_update_alt_rounded,
-                                size: 11,
-                                color: Colors.amberAccent,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Update ${app.latestVersion} tersedia',
-                                style: const TextStyle(
-                                  color: Colors.amberAccent,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else if (app.latestVersion != null)
                       Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF4ECDC4).withValues(alpha: 0.12),
+                          color: Colors.amberAccent.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color:
-                                const Color(0xFF4ECDC4).withValues(alpha: 0.3),
-                          ),
                         ),
-                        child: const Text(
-                          'Terkini',
-                          style: TextStyle(
-                            color: Color(0xFF4ECDC4),
+                        child: Text(
+                          'Release ${app.latestRelease}',
+                          style: const TextStyle(
+                            color: Colors.amberAccent,
                             fontSize: 10,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   app.subtitle,
                   style: TextStyle(
@@ -929,154 +545,82 @@ class _DbHealthViewState extends State<DbHealthView> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        app.url,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.45),
-                          fontSize: 11,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '· branch: ${app.branch}',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.35),
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
+                Text(
+                  liveUrl,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.4),
+                    fontSize: 11,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),
           ),
-
-          const SizedBox(width: 12),
-
-          // Switch Toggle (CupertinoSwitch matching Ngam Teams Profile page)
-          CupertinoSwitch(
-            value: app.isSelected,
-            activeTrackColor: const Color(0xFF2196F3),
-            inactiveTrackColor: Colors.grey.shade800,
-            onChanged: (val) {
-              setState(() {
-                app.isSelected = val;
-              });
-            },
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Buka Laman Langsung',
+            child: IconButton(
+              onPressed: () => _openUrl(liveUrl),
+              icon: const HugeIcon(
+                icon: HugeIcons.strokeRoundedGlobe,
+                color: Color(0xFF4ECDC4),
+                size: 18,
+              ),
+            ),
+          ),
+          Tooltip(
+            message: 'Buka GitHub Actions CI/CD',
+            child: IconButton(
+              onPressed: () =>
+                  _openUrl('https://github.com/${app.repo}/actions'),
+              icon: const HugeIcon(
+                icon: HugeIcons.strokeRoundedRocket,
+                color: Color(0xFF6C63FF),
+                size: 18,
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildDeployButton(int selectedCount) {
-    final isEnabled = selectedCount > 0 && !_isDeploying;
-
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: isEnabled
-            ? const LinearGradient(
-                colors: [Color(0xFF6C63FF), Color(0xFF4ECDC4)],
-              )
-            : null,
-        color: isEnabled ? null : Colors.white.withValues(alpha: 0.08),
-        boxShadow: isEnabled
-            ? [
-                BoxShadow(
-                  color: const Color(0xFF6C63FF).withValues(alpha: 0.35),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ]
-            : null,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: isEnabled ? _handleDeploy : null,
-          borderRadius: BorderRadius.circular(14),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (_isDeploying) ...[
-                  const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'Menghantar ke Cloud...',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ] else ...[
-                  const HugeIcon(
-                    icon: HugeIcons.strokeRoundedRocket,
-                    color: Colors.white,
-                    size: 18,
-                    strokeWidth: 2.2,
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    selectedCount > 0
-                        ? 'Lancar & Deploy ($selectedCount App Terpilih)'
-                        : 'Pilih Sekurang-kurangnya 1 App',
-                    style: TextStyle(
-                      color: isEnabled ? Colors.white : Colors.white38,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Database Health Metrics Section
-  // ---------------------------------------------------------------------------
   Widget _buildDbStatCards(bool isDesktop) {
+    final m = _dbMetrics!;
+    final activeConn = (m['active_connections'] as num?)?.toInt() ?? 0;
+    final totalConn = (m['total_connections'] as num?)?.toInt() ?? activeConn;
+    final maxConn = (m['max_connections'] as num?)?.toInt();
+    final cacheHit = (m['cache_hit_rate'] as num?)?.toDouble();
+    final latencyMs = (m['latency_ms'] as num?)?.toInt() ?? 0;
+
     final cards = [
       StatCard(
-        label: 'Active Connections',
-        value: '$_activeConnections',
-        subtitle: 'Optimal (Max: $_maxConnections)',
+        label: 'Sambungan Aktif DB',
+        value: '$activeConn',
+        subtitle: maxConn != null
+            ? 'Jumlah: $totalConn / Maks $maxConn'
+            : 'Jumlah: $totalConn sambungan',
         icon: HugeIcons.strokeRoundedActivity01,
         accentColor: const Color(0xFF4ECDC4),
       ),
       StatCard(
         label: 'Cache Hit Ratio',
-        value: '${_cacheHitRate.toStringAsFixed(1)}%',
-        subtitle: 'High efficiency',
+        value: cacheHit != null ? '${cacheHit.toStringAsFixed(2)}%' : '—',
+        subtitle: cacheHit != null && cacheHit >= 95
+            ? 'Kecekapan Tinggi'
+            : 'Metrik pg_stat_database',
         icon: HugeIcons.strokeRoundedAiNetwork,
         accentColor: const Color(0xFF6C63FF),
       ),
-      const StatCard(
-        label: 'Avg Query Time',
-        value: '42ms',
-        subtitle: 'P95 latency',
+      StatCard(
+        label: 'Latensi Ping RPC',
+        value: '${latencyMs}ms',
+        subtitle: latencyMs < 350 ? 'Respons Pantas' : 'Latensi Semasa',
         icon: HugeIcons.strokeRoundedClock01,
-        accentColor: Color(0xFFFF6B6B),
+        accentColor: latencyMs < 350
+            ? const Color(0xFF10B981)
+            : const Color(0xFFF59E0B),
       ),
     ];
 
@@ -1087,69 +631,44 @@ class _DbHealthViewState extends State<DbHealthView> {
             .entries
             .map((e) => Expanded(
                   child: Padding(
-                    padding: EdgeInsets.only(left: e.key == 0 ? 0 : 20),
+                    padding: EdgeInsets.only(left: e.key == 0 ? 0 : 16),
                     child: e.value,
                   ),
                 ))
             .toList(),
       );
-    } else {
-      return Wrap(
-        spacing: 16,
-        runSpacing: 16,
-        children: cards.map((c) => SizedBox(width: double.infinity, child: c)).toList(),
-      );
     }
-  }
-
-  Widget _buildResourceMonitors() {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-        child: Container(
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-          ),
-          child: Column(
-            children: [
-              _ResourceBar(
-                label: 'CPU Utilization',
-                percentage: _cpuUsage,
-                color: const Color(0xFF6C63FF),
-                icon: HugeIcons.strokeRoundedCpu,
-              ),
-              const SizedBox(height: 24),
-              _ResourceBar(
-                label: 'Memory Usage',
-                percentage: _ramUsage,
-                color: const Color(0xFF4ECDC4),
-                icon: HugeIcons.strokeRoundedDatabase01,
-              ),
-              const SizedBox(height: 24),
-              _ResourceBar(
-                label: 'Disk Storage',
-                percentage: _storageUsage,
-                color: const Color(0xFF44CF6C),
-                icon: HugeIcons.strokeRoundedHardDrive,
-              ),
-            ],
-          ),
-        ),
-      ),
+    return Wrap(
+      spacing: 14,
+      runSpacing: 14,
+      children: cards.map((c) => SizedBox(width: double.infinity, child: c)).toList(),
     );
   }
 
-  Widget _buildSlowQueries() {
+  Widget _buildCapacityAndCountsCard() {
+    final m = _dbMetrics!;
+    final dbSizeBytes = (m['db_size_bytes'] as num?)?.toDouble() ?? 0.0;
+    final dbSizeMb = (m['db_size_mb'] as num?)?.toDouble() ??
+        (dbSizeBytes / (1024 * 1024));
+    final activeConn = (m['active_connections'] as num?)?.toDouble() ?? 0.0;
+    final totalConn =
+        (m['total_connections'] as num?)?.toDouble() ?? activeConn;
+    final maxConn = (m['max_connections'] as num?)?.toDouble() ?? 60.0;
+    final connPct = maxConn > 0 ? ((totalConn / maxConn) * 100).clamp(0.0, 100.0) : 0.0;
+    final storagePct = ((dbSizeMb / 500.0) * 100).clamp(0.0, 100.0);
+    final cacheHit = (m['cache_hit_rate'] as num?)?.toDouble();
+
+    final bizCnt = m['total_businesses'];
+    final usrCnt = m['total_users'];
+    final ordCnt = m['total_orders'];
+    final bkCnt = m['total_bookings'];
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
         child: Container(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.04),
             borderRadius: BorderRadius.circular(20),
@@ -1158,17 +677,55 @@ class _DbHealthViewState extends State<DbHealthView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildQueryRow('SELECT * FROM public.invoices WHERE business_id = ? AND status = ?', '940ms', Colors.amber),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Divider(color: Colors.white10, height: 1),
+              const Text(
+                'Penggunaan Kapasiti & Rekod Langsung',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
-              _buildQueryRow('UPDATE public.users SET last_login = ? WHERE id = ?', '412ms', Colors.amber),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Divider(color: Colors.white10, height: 1),
+              const SizedBox(height: 18),
+              _ResourceBar(
+                label: 'Penggunaan Pool Sambungan (${totalConn.toInt()}/${maxConn.toInt()})',
+                percentage: connPct,
+                valueText: '${connPct.toStringAsFixed(1)}%',
+                color: const Color(0xFF6C63FF),
+                icon: HugeIcons.strokeRoundedActivity01,
               ),
-              _buildQueryRow('DELETE FROM public.sessions WHERE expires_at < NOW()', '1250ms', Colors.redAccent),
+              const SizedBox(height: 18),
+              _ResourceBar(
+                label: 'Saiz Pangkalan Data (${dbSizeMb.toStringAsFixed(2)} MB / 500 MB asas)',
+                percentage: storagePct,
+                valueText: '${dbSizeMb.toStringAsFixed(2)} MB',
+                color: const Color(0xFF10B981),
+                icon: HugeIcons.strokeRoundedHardDrive,
+              ),
+              if (cacheHit != null) ...[
+                const SizedBox(height: 18),
+                _ResourceBar(
+                  label: 'Nisbah Hit Cache Buffer PostgreSQL',
+                  percentage: cacheHit.clamp(0.0, 100.0),
+                  valueText: '${cacheHit.toStringAsFixed(2)}%',
+                  color: const Color(0xFF4ECDC4),
+                  icon: HugeIcons.strokeRoundedDatabase01,
+                ),
+              ],
+              if (bizCnt != null || usrCnt != null || ordCnt != null || bkCnt != null) ...[
+                const SizedBox(height: 20),
+                const Divider(color: Colors.white12),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 10,
+                  children: [
+                    if (bizCnt != null) _countPill('Premis', '$bizCnt', const Color(0xFF4ECDC4)),
+                    if (usrCnt != null) _countPill('Pengguna', '$usrCnt', const Color(0xFF6C63FF)),
+                    if (ordCnt != null) _countPill('Pesanan', '$ordCnt', const Color(0xFFF59E0B)),
+                    if (bkCnt != null) _countPill('Tempahan', '$bkCnt', const Color(0xFF10B981)),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -1176,45 +733,130 @@ class _DbHealthViewState extends State<DbHealthView> {
     );
   }
 
-  Widget _buildQueryRow(String query, String duration, Color color) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          margin: const EdgeInsets.only(top: 4),
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Text(
-            query,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.7),
-              fontFamily: 'monospace',
-              fontSize: 13,
-            ),
-          ),
-        ),
-        const SizedBox(width: 16),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.15),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: color.withValues(alpha: 0.3)),
-          ),
-          child: Text(
-            duration,
+  Widget _countPill(String label, String val, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            val,
             style: TextStyle(
               color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
             ),
           ),
+          const SizedBox(width: 7),
+          Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLiveQueriesCard() {
+    final raw = _dbMetrics?['active_queries'];
+    final List<Map<String, dynamic>> queries = raw is List
+        ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
+        : const [];
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.04),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+          ),
+          child: queries.isEmpty
+              ? const Row(
+                  children: [
+                    HugeIcon(
+                      icon: HugeIcons.strokeRoundedCheckmarkCircle02,
+                      color: Color(0xFF10B981),
+                      size: 20,
+                    ),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Tiada query aktif atau perlahan dikesan dalam pg_stat_activity pada masa ini.',
+                        style: TextStyle(color: Colors.white60, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  children: queries.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final q = entry.value;
+                    final ms = (q['duration_ms'] as num?)?.toInt() ?? 0;
+                    final color = ms > 1000
+                        ? Colors.redAccent
+                        : (ms > 300 ? Colors.amber : const Color(0xFF10B981));
+                    return Column(
+                      children: [
+                        if (idx > 0)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 10),
+                            child: Divider(color: Colors.white10, height: 1),
+                          ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              margin: const EdgeInsets.only(top: 5),
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: color,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                (q['query'] ?? '').toString(),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.78),
+                                  fontFamily: 'monospace',
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: color.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '${ms}ms',
+                                style: TextStyle(
+                                  color: color,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  }).toList(),
+                ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -1222,79 +864,72 @@ class _DbHealthViewState extends State<DbHealthView> {
 class _ResourceBar extends StatelessWidget {
   final String label;
   final double percentage;
+  final String valueText;
   final Color color;
   final dynamic icon;
 
   const _ResourceBar({
     required this.label,
     required this.percentage,
+    required this.valueText,
     required this.color,
     required this.icon,
   });
 
   @override
   Widget build(BuildContext context) {
+    final factor = (percentage / 100.0).clamp(0.0, 1.0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                HugeIcon(icon: icon, color: Colors.white54, size: 18, strokeWidth: 2.1),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w500,
-                    fontSize: 14,
-                  ),
+            HugeIcon(icon: icon, color: Colors.white54, size: 17, strokeWidth: 2.0),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w500,
+                  fontSize: 13.5,
                 ),
-              ],
+              ),
             ),
+            const SizedBox(width: 8),
             Text(
-              '${percentage.toStringAsFixed(1)}%',
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
+              valueText,
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Container(
           height: 8,
           width: double.infinity,
           decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.3),
+            color: Colors.black.withValues(alpha: 0.35),
             borderRadius: BorderRadius.circular(4),
           ),
-          child: Stack(
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 1000),
-                curve: Curves.fastOutSlowIn,
-                width: MediaQuery.of(context).size.width * (percentage / 100),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4),
-                  boxShadow: [
-                    BoxShadow(
-                      color: color.withValues(alpha: 0.4),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                  gradient: LinearGradient(
-                    colors: [color.withValues(alpha: 0.6), color],
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                  ),
+          alignment: Alignment.centerLeft,
+          child: FractionallySizedBox(
+            widthFactor: factor,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 600),
+              curve: Curves.easeOutCubic,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4),
+                gradient: LinearGradient(
+                  colors: [color.withValues(alpha: 0.65), color],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ],

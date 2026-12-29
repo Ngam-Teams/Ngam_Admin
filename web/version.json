@@ -1,6 +1,6 @@
 {
-  "version": "0.1.61",
-  "build_number": 44,
-  "released_at": "2026-12-28T09:58:28Z",
-  "changelog": "Audit menyeluruh dan pembaikan penuh Ngam Admin (Production dan Staging): menggantikan 100% data palsu dengan metrik langsung Supabase merentas Ringkasan, Hasil Platform, Pelan Langganan, DuitNow Clearing, Diagnostik Peniaga, Kawalan Kecemasan, DevOps dan Profil Premis; membaiki jadual Moderasi Feed (feed_posts, user_name) dan Pertikaian (total_amount); menambah pengesahan super_admin ketat, signOutAll, NgamNetworkImage selamat WebGL, ikon HugeIcons serasi WASM, migrasi SQL pariti penuh dan kemas kini Edge Functions."
+  "version": "0.1.62",
+  "build_number": 45,
+  "released_at": "2026-12-29T02:23:59Z",
+  "changelog": "Pengetatan keselamatan persekitaran Staging vs Production: pemisahan ketat redirect mengikut projek pada Edge Function billplz-manager, padanan tepat host Staging rasmi pada AdminEnvService, serta suntikan APP_ENV & metadata Staging dalam workflow deploy-pwa.yml."
 }

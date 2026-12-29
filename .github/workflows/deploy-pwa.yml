@@ -28,6 +28,11 @@ jobs:
 
       - name: Configure Environment (.env)
         run: |
+          if [ "${{ github.ref_name }}" = "staging" ] || [ "${{ github.ref_name }}" = "dev" ]; then
+            echo "APP_ENV=staging" >> "$GITHUB_ENV"
+          else
+            echo "APP_ENV=production" >> "$GITHUB_ENV"
+          fi
           if [ -n "${{ secrets.ENV_FILE }}" ]; then
             echo "${{ secrets.ENV_FILE }}" > .env
           else
@@ -58,13 +63,22 @@ jobs:
         run: flutter pub get
 
       - name: Build Web Release
-        run: flutter build web --release --wasm
+        run: |
+          APP_VER=$(grep '^version:' pubspec.yaml | head -1 | awk '{print $2}' | cut -d'+' -f1 | tr -d '[:space:]')
+          echo "Building Ngam Admin Web v${APP_VER} (APP_ENV=${APP_ENV})"
+          flutter build web --release --wasm --dart-define=APP_VERSION="${APP_VER}" --dart-define=APP_ENV="${APP_ENV}"
+        shell: bash
 
       - name: Copy Cloudflare Redirects, Headers & Version
         run: |
           cp web/_redirects build/web/_redirects || true
           cp web/_headers build/web/_headers || true
           cp web/version.json build/web/version.json || true
+          if [ "${APP_ENV}" = "staging" ]; then
+            sed -i 's|<title>[^<]*</title>|<title>[STAGING] Ngam Admin</title>|g' build/web/index.html
+            sed -i 's|</head>|<meta name="robots" content="noindex, nofollow, noarchive, nosnippet"></head>|g' build/web/index.html
+            printf "User-agent: *\nDisallow: /\n" > build/web/robots.txt
+          fi
         shell: bash
 
       - name: Deploy to Cloudflare Pages via Wrangler

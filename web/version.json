@@ -1,6 +1,6 @@
 {
-  "version": "0.1.62",
-  "build_number": 45,
-  "released_at": "2026-12-29T02:23:59Z",
-  "changelog": "Pengetatan keselamatan persekitaran Staging vs Production: pemisahan ketat redirect mengikut projek pada Edge Function billplz-manager, padanan tepat host Staging rasmi pada AdminEnvService, serta suntikan APP_ENV & metadata Staging dalam workflow deploy-pwa.yml."
+  "version": "0.1.63",
+  "build_number": 46,
+  "released_at": "2026-12-29T05:22:33Z",
+  "changelog": "Pembaikan muat naik media R2 (padanan tepat Content-Type SigV4, pengesahan R2_PUBLIC_URL bukan endpoint S3 peribadi, sokongan folder pet_vaccines & auto-fallback Supabase Storage business-assets)."
 }

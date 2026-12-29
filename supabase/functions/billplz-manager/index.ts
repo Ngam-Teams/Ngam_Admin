@@ -17,24 +17,52 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.6";
  *  - Strict CORS (`https://admin.ngam.dev` / official Ngam origins) & no 500 leaks.
  */
 
-const ALLOWED_ORIGINS = new Set([
+const PROD_ORIGINS = new Set([
   "https://admin.ngam.dev",
-  "https://staging-admin.ngam.dev",
   "https://business.ngam.dev",
+]);
+
+const STAGING_ORIGINS = new Set([
+  "https://staging-admin.ngam.dev",
   "https://staging-business.ngam.dev",
 ]);
 
+const STAGING_PAGES_REGEX =
+  /^https:\/\/[a-z0-9-]+\.(ngam-admin|ngam-business)\.pages\.dev$/i;
+
+const IS_STAGING_PROJECT = (Deno.env.get("SUPABASE_URL") || "").includes(
+  "wnqlojritbuvpyntwfhb",
+);
+
+const DEFAULT_ADMIN_ORIGIN = IS_STAGING_PROJECT
+  ? "https://staging-admin.ngam.dev"
+  : "https://admin.ngam.dev";
+
+function isProdOrigin(origin: string): boolean {
+  return PROD_ORIGINS.has(origin);
+}
+
+function isStagingOrigin(origin: string): boolean {
+  return STAGING_ORIGINS.has(origin) || STAGING_PAGES_REGEX.test(origin);
+}
+
 function isAllowedOrigin(origin: string): boolean {
   if (!origin) return false;
-  if (ALLOWED_ORIGINS.has(origin)) return true;
-  return /^https:\/\/([a-z0-9-]+\.)?(ngam\.dev|ngam-admin\.pages\.dev|ngam-business\.pages\.dev)$/i.test(
-    origin,
-  );
+  return isProdOrigin(origin) || isStagingOrigin(origin);
+}
+
+/** Strict same-environment redirect check (blocks cross-env Staging <-> Production redirects). */
+function resolveBillingRedirectUrl(req: Request): string {
+  const origin = (req.headers.get("origin") ?? "").trim();
+  const allowed = IS_STAGING_PROJECT
+    ? isStagingOrigin(origin)
+    : isProdOrigin(origin);
+  return `${allowed ? origin : DEFAULT_ADMIN_ORIGIN}/billing`;
 }
 
 function buildCorsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("origin") ?? "";
-  const allowOrigin = isAllowedOrigin(origin) ? origin : "https://admin.ngam.dev";
+  const allowOrigin = isAllowedOrigin(origin) ? origin : DEFAULT_ADMIN_ORIGIN;
   return {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -275,7 +303,7 @@ serve(async (req: Request) => {
         name: businessName,
         amount: Math.round(amountDue * 100),
         callback_url: `${SUPABASE_URL}/functions/v1/billplz-manager/webhook`,
-        redirect_url: "https://admin.ngam.dev/billing",
+        redirect_url: resolveBillingRedirectUrl(req),
       }),
     });
 

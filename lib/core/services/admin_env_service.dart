@@ -193,7 +193,7 @@ class AdminEnvService {
       } else if (savedEnv == AdminEnv.production.id) {
         initialEnv = AdminEnv.production;
       } else if (kIsWeb &&
-          Uri.base.host.toLowerCase().contains('staging') &&
+          _isOfficialStagingAdminHost(Uri.base.host) &&
           stagingConfig.isConfigured) {
         initialEnv = AdminEnv.staging;
       }
@@ -208,6 +208,15 @@ class AdminEnvService {
     await _initSupabaseFor(effectiveCfg);
     _initialized = true;
     clientVersion.value = clientVersion.value + 1;
+  }
+
+  static bool _isOfficialStagingAdminHost(String host) {
+    final normalized = host.trim().toLowerCase();
+    if (normalized == 'staging-admin.ngam.dev') return true;
+    return RegExp(
+      r'^[a-z0-9-]+\.ngam-admin\.pages\.dev$',
+      caseSensitive: false,
+    ).hasMatch(normalized);
   }
 
   /// Saves custom Staging credentials locally (useful when CI `.env` does not

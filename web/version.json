@@ -1,6 +1,6 @@
 {
-  "version": "0.1.63",
-  "build_number": 46,
-  "released_at": "2026-12-29T05:22:33Z",
-  "changelog": "Pembaikan muat naik media R2 (padanan tepat Content-Type SigV4, pengesahan R2_PUBLIC_URL bukan endpoint S3 peribadi, sokongan folder pet_vaccines & auto-fallback Supabase Storage business-assets)."
+  "version": "0.1.64",
+  "build_number": 47,
+  "released_at": "2026-12-30T02:18:33Z",
+  "changelog": "Pembersihan sumber Edge Function legasi billplz-manager yang telah ditamatkan sepenuhnya selepas penghijrahan pembayaran penuh ke CHIP Asia."
 }

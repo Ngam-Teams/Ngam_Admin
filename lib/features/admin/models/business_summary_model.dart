@@ -8,6 +8,8 @@ class BusinessSummaryModel {
   final String businessName;
   final String? businessHandle;
   final String? email;
+  final String? ownerEmail;
+  final String? ownerName;
   final String subscriptionTier;
   final String status; // 'active' | 'suspended' | 'trial'
   final DateTime createdAt;
@@ -40,6 +42,8 @@ class BusinessSummaryModel {
     required this.businessName,
     this.businessHandle,
     this.email,
+    this.ownerEmail,
+    this.ownerName,
     required this.subscriptionTier,
     required this.status,
     required this.createdAt,
@@ -66,6 +70,13 @@ class BusinessSummaryModel {
     this.isOpen = true,
   });
 
+  String? get primaryAdminEmail => ownerEmail ?? email;
+
+  bool get hasDistinctBusinessEmail =>
+      email != null &&
+      ownerEmail != null &&
+      email!.toLowerCase() != ownerEmail!.toLowerCase();
+
   factory BusinessSummaryModel.fromJson(Map<String, dynamic> json) {
     final rawTier = (json['business_subscription_tier'] ?? 'starter')
         .toString()
@@ -84,6 +95,8 @@ class BusinessSummaryModel {
           : (json['business_name'] ?? json['trading_name']).toString().trim(),
       businessHandle: _nonEmpty(json['business_handle']),
       email: _nonEmpty(json['business_email']),
+      ownerEmail: _nonEmpty(json['owner_email']),
+      ownerName: _nonEmpty(json['owner_name']),
       subscriptionTier: rawTier.isEmpty ? 'starter' : rawTier.toLowerCase(),
       status: rawStatus.isEmpty ? 'active' : rawStatus.toLowerCase(),
       createdAt: created,
@@ -122,6 +135,8 @@ class BusinessSummaryModel {
         'business_name': businessName,
         'business_handle': businessHandle,
         'business_email': email,
+        'owner_email': ownerEmail,
+        'owner_name': ownerName,
         'business_subscription_tier': subscriptionTier,
         'status': status,
         'created_at': createdAt.toIso8601String(),

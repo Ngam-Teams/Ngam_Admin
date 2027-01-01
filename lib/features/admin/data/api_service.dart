@@ -25,7 +25,41 @@ class ApiService {
   // Business Directory
   // ---------------------------------------------------------------------------
 
-  /// Fetches all businesses directly from `public.businesses` (Super Admin RLS).
+  Future<List<Map<String, dynamic>>> _enrichBusinessRowsWithOwner(
+      List<Map<String, dynamic>> rows) async {
+    final ownerIds = rows
+        .map((r) => (r['owner_user_id'] ?? '').toString().trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    if (ownerIds.isEmpty) return rows;
+
+    final usersRaw = await _safeQuery(() => _client
+        .from('users')
+        .select('id, user_email, user_name')
+        .inFilter('id', ownerIds));
+    final byId = <String, Map<String, dynamic>>{};
+    if (usersRaw is List) {
+      for (final u in usersRaw.whereType<Map>()) {
+        final id = (u['id'] ?? '').toString().trim();
+        if (id.isNotEmpty) byId[id] = Map<String, dynamic>.from(u);
+      }
+    }
+
+    return rows.map((row) {
+      final oid = (row['owner_user_id'] ?? '').toString().trim();
+      final owner = byId[oid];
+      if (owner == null) return row;
+      return {
+        ...row,
+        'owner_email': owner['user_email'],
+        'owner_name': owner['user_name'],
+      };
+    }).toList();
+  }
+
+  /// Fetches all businesses directly from `public.businesses` (Super Admin RLS)
+  /// and enriches each row with the owner's login email from `public.users`.
   /// Never returns fake/demo records on error.
   Future<List<BusinessSummaryModel>> fetchAllBusinesses() async {
     try {
@@ -33,11 +67,12 @@ class ApiService {
           .from('businesses')
           .select()
           .order('created_at', ascending: false);
-      return (response as List)
+      final rawRows = (response as List)
           .whereType<Map>()
-          .map((json) =>
-              BusinessSummaryModel.fromJson(Map<String, dynamic>.from(json)))
+          .map((json) => Map<String, dynamic>.from(json))
           .toList();
+      final enriched = await _enrichBusinessRowsWithOwner(rawRows);
+      return enriched.map(BusinessSummaryModel.fromJson).toList();
     } on PostgrestException catch (e) {
       throw AdminApiException('Gagal memuatkan senarai premis: ${e.message}');
     } catch (e) {
@@ -171,9 +206,17 @@ class ApiService {
       totalRevenue = lifetimeGross;
     }
 
+    Map<String, dynamic>? enrichedBiz;
+    if (bizRaw != null) {
+      final enrichedList = await _enrichBusinessRowsWithOwner(
+        [Map<String, dynamic>.from(bizRaw)],
+      );
+      enrichedBiz = enrichedList.first;
+    }
+
     return {
-      'business': bizRaw != null
-          ? BusinessSummaryModel.fromJson(Map<String, dynamic>.from(bizRaw))
+      'business': enrichedBiz != null
+          ? BusinessSummaryModel.fromJson(enrichedBiz)
           : null,
       'compliance':
           compliance != null ? Map<String, dynamic>.from(compliance) : null,
@@ -819,8 +862,12 @@ class ApiService {
       metadata: {'business_id': businessId},
     );
 
+    final enrichedBizList = await _enrichBusinessRowsWithOwner(
+      [Map<String, dynamic>.from(bizRow)],
+    );
+
     return {
-      'business': BusinessSummaryModel.fromJson(Map<String, dynamic>.from(bizRow)),
+      'business': BusinessSummaryModel.fromJson(enrichedBizList.first),
       'todaySales': todaySales,
       'openOrders': openOrders,
       'activeBookings': activeBookings,

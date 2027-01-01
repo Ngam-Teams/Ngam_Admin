@@ -86,6 +86,7 @@ class _SubscriptionManagerViewState extends State<SubscriptionManagerView> {
         final q = _searchQuery.toLowerCase();
         return m.businessName.toLowerCase().contains(q) ||
             m.id.toLowerCase().contains(q) ||
+            (m.ownerEmail ?? '').toLowerCase().contains(q) ||
             (m.email ?? '').toLowerCase().contains(q);
       }
       return true;

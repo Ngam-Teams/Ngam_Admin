@@ -682,9 +682,22 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
                     children: [
                       _field('Telefon', business.phone,
                           copyable: true, context: context),
-                      _divider(),
-                      _field('E-mel', business.email,
-                          copyable: true, context: context),
+                      if (business.ownerEmail != null) ...[
+                        _divider(),
+                        _field('E-mel Log Masuk (Pemilik)', business.ownerEmail,
+                            copyable: true, context: context),
+                      ],
+                      if (business.email != null &&
+                          (business.ownerEmail == null ||
+                              business.hasDistinctBusinessEmail)) ...[
+                        _divider(),
+                        _field('E-mel Kedai', business.email,
+                            copyable: true, context: context),
+                      ] else if (business.ownerEmail == null) ...[
+                        _divider(),
+                        _field('E-mel Kedai', business.email,
+                            copyable: true, context: context),
+                      ],
                       _divider(),
                       _field('Laman Web', business.website,
                           copyable: true, context: context),

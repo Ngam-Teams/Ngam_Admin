@@ -1,6 +1,6 @@
 {
-  "version": "0.1.64",
-  "build_number": 47,
-  "released_at": "2026-12-30T02:18:33Z",
-  "changelog": "Pembersihan sumber Edge Function legasi billplz-manager yang telah ditamatkan sepenuhnya selepas penghijrahan pembayaran penuh ke CHIP Asia."
+  "version": "0.1.65",
+  "build_number": 48,
+  "released_at": "2027-01-01T12:25:41Z",
+  "changelog": "• Direktori Perniagaan, Profil Premis & Ghost View kini memaparkan E-mel Log Masuk (Pemilik) secara berasingan daripada E-mel Kedai apabila berbeza\n• Carian admin kini menyokong kedua-dua E-mel Log Masuk pemilik dan E-mel Kedai"
 }

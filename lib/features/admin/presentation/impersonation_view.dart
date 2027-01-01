@@ -89,6 +89,7 @@ class _ImpersonationViewState extends State<ImpersonationView> {
       final q = _searchQuery.toLowerCase();
       return t.businessName.toLowerCase().contains(q) ||
           t.id.toLowerCase().contains(q) ||
+          (t.ownerEmail ?? '').toLowerCase().contains(q) ||
           (t.email ?? '').toLowerCase().contains(q);
     }).toList();
 
@@ -619,12 +620,14 @@ class _ImpersonationViewState extends State<ImpersonationView> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${t.id.length > 8 ? t.id.substring(0, 8) : t.id}… • ${t.email ?? t.phone ?? 'Tiada emel'}',
+                        t.hasDistinctBusinessEmail
+                            ? '${t.id.length > 8 ? t.id.substring(0, 8) : t.id}… • Log Masuk: ${t.ownerEmail!} • Kedai: ${t.email!}'
+                            : '${t.id.length > 8 ? t.id.substring(0, 8) : t.id}… • ${t.primaryAdminEmail ?? t.phone ?? 'Tiada emel'}',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.55),
                           fontSize: 12,
                         ),
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 4),

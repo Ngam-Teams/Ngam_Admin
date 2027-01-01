@@ -88,6 +88,7 @@ class _BusinessDirectoryViewState extends State<BusinessDirectoryView> {
         final matchesQuery = query.isEmpty ||
             t.businessName.toLowerCase().contains(query) ||
             t.id.toLowerCase().contains(query) ||
+            (t.ownerEmail ?? '').toLowerCase().contains(query) ||
             (t.email ?? '').toLowerCase().contains(query) ||
             (t.city ?? '').toLowerCase().contains(query);
 
@@ -986,13 +987,26 @@ class _BusinessDirectoryViewState extends State<BusinessDirectoryView> {
                         const Color(0xFF42A5F5),
                       ),
                     ],
-                    if (business.email != null) ...[
+                    if (business.ownerEmail != null) ...[
+                      Divider(
+                          color: Colors.white.withValues(alpha: 0.07),
+                          height: 18),
+                      _contactRow(
+                        HugeIcons.strokeRoundedUserAccount,
+                        'E-mel Log Masuk (Pemilik)',
+                        business.ownerEmail!,
+                        const Color(0xFF10B981),
+                      ),
+                    ],
+                    if (business.email != null &&
+                        (business.ownerEmail == null ||
+                            business.hasDistinctBusinessEmail)) ...[
                       Divider(
                           color: Colors.white.withValues(alpha: 0.07),
                           height: 18),
                       _contactRow(
                         HugeIcons.strokeRoundedMail01,
-                        'E-mel',
+                        'E-mel Kedai',
                         business.email!,
                         const Color(0xFF42A5F5),
                       ),
